@@ -1,0 +1,27 @@
+name: Bug Report
+description: Report a bug or unexpected behavior in answerbit-cli
+labels: ["bug"]
+body:
+  - type: textarea
+    id: summary
+    attributes:
+      label: Description
+      description: Clearly describe the bug and what you expected to happen.
+    validations:
+      required: true
+  - type: textarea
+    id: repro
+    attributes:
+      label: Reproduction Steps
+      description: Command(s) executed (redact any API keys or tokens before submitting).
+      placeholder: |
+        answerbit run "..." --brand <brand_id> --verbose
+    validations:
+      required: true
+  - type: textarea
+    id: env
+    attributes:
+      label: Environment
+      description: Output of `answerbit version` and your OS/shell.
+    validations:
+      required: true

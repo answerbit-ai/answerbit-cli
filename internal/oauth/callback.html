@@ -1,0 +1,238 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{{.Title}} — Answerbit</title>
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Crect width='100' height='100' rx='22' fill='%236366F1'/%3E%3Crect x='18' y='21' width='64' height='12' rx='6' fill='white'/%3E%3Crect x='18' y='45' width='56' height='12' rx='6' fill='white' fill-opacity='.65'/%3E%3Crect x='18' y='69' width='42' height='12' rx='6' fill='white' fill-opacity='.4'/%3E%3C/svg%3E">
+  <style>
+    :root {
+      color-scheme: light dark;
+      --bg: #fafafa;
+      --bg-glow: rgba(99, 102, 241, 0.08);
+      --card-bg: #ffffff;
+      --card-border: rgba(15, 23, 42, 0.08);
+      --card-shadow: 0 1px 2px rgba(15, 23, 42, 0.04), 0 12px 32px -8px rgba(15, 23, 42, 0.08);
+      --text-primary: #0f172a;
+      --text-secondary: #475569;
+      --text-muted: #64748b;
+      --divider: rgba(15, 23, 42, 0.07);
+      --pill-bg: #f8fafc;
+      --pill-border: rgba(15, 23, 42, 0.08);
+      --ok-bg: #ecfdf5;
+      --ok-ring: rgba(16, 185, 129, 0.18);
+      --ok-fg: #059669;
+      --err-bg: #fef2f2;
+      --err-ring: rgba(239, 68, 68, 0.18);
+      --err-fg: #dc2626;
+    }
+
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --bg: #09090b;
+        --bg-glow: rgba(99, 102, 241, 0.14);
+        --card-bg: #111114;
+        --card-border: rgba(255, 255, 255, 0.09);
+        --card-shadow: 0 1px 2px rgba(0, 0, 0, 0.4), 0 20px 44px -12px rgba(0, 0, 0, 0.65);
+        --text-primary: #f8fafc;
+        --text-secondary: #94a3b8;
+        --text-muted: #64748b;
+        --divider: rgba(255, 255, 255, 0.08);
+        --pill-bg: #18181b;
+        --pill-border: rgba(255, 255, 255, 0.08);
+        --ok-bg: rgba(16, 185, 129, 0.12);
+        --ok-ring: rgba(52, 211, 153, 0.22);
+        --ok-fg: #34d399;
+        --err-bg: rgba(239, 68, 68, 0.12);
+        --err-ring: rgba(248, 113, 113, 0.22);
+        --err-fg: #f87171;
+      }
+    }
+
+    * {
+      box-sizing: border-box;
+    }
+
+    html, body {
+      height: 100%;
+      margin: 0;
+    }
+
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+      -webkit-font-smoothing: antialiased;
+      background-color: var(--bg);
+      background-image: radial-gradient(640px circle at 50% 0%, var(--bg-glow), transparent 70%);
+      color: var(--text-primary);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      padding: 24px;
+    }
+
+    .shell {
+      width: 100%;
+      max-width: 440px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 20px;
+    }
+
+    .brand {
+      display: inline-flex;
+      align-items: center;
+      gap: 10px;
+      font-size: 15px;
+      font-weight: 600;
+      letter-spacing: -0.02em;
+      color: var(--text-primary);
+    }
+
+    .brand svg {
+      width: 24px;
+      height: 24px;
+      flex-shrink: 0;
+    }
+
+    .card {
+      width: 100%;
+      background: var(--card-bg);
+      border: 1px solid var(--card-border);
+      border-radius: 16px;
+      box-shadow: var(--card-shadow);
+      padding: 36px 32px 28px;
+      text-align: center;
+    }
+
+    .status-icon {
+      width: 48px;
+      height: 48px;
+      border-radius: 999px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      margin-bottom: 20px;
+    }
+
+    .status-icon.ok {
+      background: var(--ok-bg);
+      box-shadow: 0 0 0 6px var(--ok-ring);
+      color: var(--ok-fg);
+    }
+
+    .status-icon.err {
+      background: var(--err-bg);
+      box-shadow: 0 0 0 6px var(--err-ring);
+      color: var(--err-fg);
+    }
+
+    .status-icon svg {
+      width: 22px;
+      height: 22px;
+    }
+
+    h1 {
+      margin: 0 0 10px;
+      font-size: 20px;
+      font-weight: 600;
+      letter-spacing: -0.025em;
+      line-height: 1.3;
+    }
+
+    .desc {
+      margin: 0;
+      font-size: 14px;
+      line-height: 1.6;
+      color: var(--text-secondary);
+      word-break: break-word;
+    }
+
+    .divider {
+      height: 1px;
+      background: var(--divider);
+      margin: 24px 0 18px;
+    }
+
+    .meta {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 6px 12px;
+      border-radius: 999px;
+      background: var(--pill-bg);
+      border: 1px solid var(--pill-border);
+      font-size: 12px;
+      font-weight: 500;
+      color: var(--text-secondary);
+    }
+
+    .dot {
+      width: 7px;
+      height: 7px;
+      border-radius: 999px;
+    }
+
+    .dot.ok {
+      background: var(--ok-fg);
+    }
+
+    .dot.err {
+      background: var(--err-fg);
+    }
+
+    .footer {
+      font-size: 12px;
+      color: var(--text-muted);
+    }
+  </style>
+</head>
+<body>
+  <main class="shell">
+    <div class="brand">
+      <svg viewBox="0 0 100 100" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+        <path d="M0 20C0 8.9543 8.95431 0 20 0H80C91.0457 0 100 8.95431 100 20V80C100 91.0457 91.0457 100 80 100H20C8.9543 100 0 91.0457 0 80V20Z" fill="#6366F1"/>
+        <path d="M17.9541 27.0603C17.9541 23.7466 20.6404 21.0603 23.9541 21.0603H76.0771C79.3909 21.0603 82.0771 23.7466 82.0771 27.0603C82.0771 30.374 79.3909 33.0603 76.0771 33.0603H23.9541C20.6404 33.0603 17.9541 30.374 17.9541 27.0603Z" fill="white"/>
+        <path d="M17.9541 51.0603C17.9541 47.7466 20.6404 45.0603 23.9541 45.0603H68.5333C71.847 45.0603 74.5333 47.7466 74.5333 51.0603C74.5333 54.374 71.847 57.0603 68.5333 57.0603H23.9541C20.6404 57.0603 17.9541 54.374 17.9541 51.0603Z" fill="white" fill-opacity="0.6"/>
+        <rect x="17.9541" y="69.0603" width="41.4914" height="12" rx="6" fill="white" fill-opacity="0.4"/>
+      </svg>
+      <span>Answerbit</span>
+    </div>
+
+    <section class="card" role="status" aria-live="polite">
+      {{if .OK}}
+      <div class="status-icon ok" aria-hidden="true">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M20 6 9 17l-5-5"/>
+        </svg>
+      </div>
+      {{else}}
+      <div class="status-icon err" aria-hidden="true">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M18 6 6 18"/><path d="m6 6 12 12"/>
+        </svg>
+      </div>
+      {{end}}
+
+      <h1>{{.Title}}</h1>
+      <p class="desc">{{.Detail}}</p>
+
+      <div class="divider"></div>
+
+      <div class="meta">
+        <span class="dot {{if .OK}}ok{{else}}err{{end}}"></span>
+        <span>{{.Badge}}</span>
+      </div>
+    </section>
+
+    <div class="footer">{{.Footer}}</div>
+  </main>
+
+  <script>
+    if (window.history && window.history.replaceState) {
+      window.history.replaceState(null, "", window.location.pathname);
+    }
+  </script>
+</body>
+</html>

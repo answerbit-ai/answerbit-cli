@@ -1,0 +1,65 @@
+version: 2
+
+project_name: answerbit
+
+before:
+  hooks:
+    - go mod tidy
+    - go test -count=1 ./...
+
+builds:
+  - id: answerbit
+    main: ./cmd/answerbit
+    binary: answerbit
+    env:
+      - CGO_ENABLED=0
+    goos:
+      - darwin
+      - linux
+      - windows
+    goarch:
+      - amd64
+      - arm64
+    flags:
+      - -trimpath
+    ldflags:
+      - -s -w
+      - -X github.com/answerbit-ai/answerbit-cli/internal/version.Version={{ .Version }}
+      - -X github.com/answerbit-ai/answerbit-cli/internal/version.Commit={{ .ShortCommit }}
+      - -X github.com/answerbit-ai/answerbit-cli/internal/version.Date={{ .Date }}
+
+archives:
+  - id: default
+    ids:
+      - answerbit
+    name_template: "{{ .ProjectName }}_{{ .Version }}_{{ .Os }}_{{ .Arch }}"
+    formats:
+      - tar.gz
+    format_overrides:
+      - goos: windows
+        formats:
+          - zip
+    files:
+      - LICENSE
+      - README.md
+
+checksum:
+  name_template: "checksums.txt"
+  algorithm: sha256
+
+changelog:
+  sort: asc
+  filters:
+    exclude:
+      - "^docs:"
+      - "^test:"
+      - "^chore:"
+      - "Merge pull request"
+      - "Merge branch"
+
+release:
+  github:
+    owner: answerbit-ai
+    name: answerbit-cli
+  draft: false
+  prerelease: auto
