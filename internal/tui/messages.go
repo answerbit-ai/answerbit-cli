@@ -334,11 +334,12 @@ func (t *chatTurn) Render(st Styles, width int, spinGlyph string, expandThinking
 		sections = append(sections, header+"\n"+strings.TrimRight(rendered, "\n"))
 	case t.Running:
 		label := "working…"
-		if t.StatusLabel != "" {
+		switch {
+		case t.StatusLabel != "":
 			label = t.StatusLabel
-		} else if t.ThinkingActive {
+		case t.ThinkingActive:
 			label = "reasoning…"
-		} else if len(t.Steps) > 0 {
+		case len(t.Steps) > 0:
 			label = "running tools…"
 		}
 		sections = append(sections,
@@ -369,12 +370,8 @@ func renderUserBlock(st Styles, text string, width int) string {
 	lines := strings.Split(wrapped, "\n")
 	out := make([]string, 0, len(lines))
 	bar := st.UserBar.Render("▌")
-	for i, ln := range lines {
-		if i == 0 {
-			out = append(out, bar+" "+st.UserText.Render(ln))
-		} else {
-			out = append(out, bar+" "+st.UserText.Render(ln))
-		}
+	for _, ln := range lines {
+		out = append(out, bar+" "+st.UserText.Render(ln))
 	}
 	return strings.Join(out, "\n")
 }

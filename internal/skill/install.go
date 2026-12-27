@@ -170,7 +170,7 @@ func extractSkillFiles(raw []byte, subpath string) (map[string][]byte, error) {
 	if err != nil {
 		return nil, fmt.Errorf("open skill gzip archive: %w", err)
 	}
-	defer gz.Close()
+	defer func() { _ = gz.Close() }()
 
 	files := make(map[string][]byte)
 	tr := tar.NewReader(gz)

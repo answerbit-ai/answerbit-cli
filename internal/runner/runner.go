@@ -328,7 +328,7 @@ func (s *Service) resolveBrandSelector(ctx context.Context, selector string) (st
 	ws, err := s.Client.GetWorkspace(ctx)
 	if err != nil {
 		// Fall back to raw selector when workspace metadata is unavailable (e.g. minimal mocks).
-		return raw, nil
+		return raw, nil //nolint:nilerr // Intentional fallback when workspace lookup fails.
 	}
 	for _, b := range ws.Data.Brands {
 		if b.ID == raw {

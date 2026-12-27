@@ -149,11 +149,12 @@ func (m *Model) renderComposer() string {
 
 func (m *Model) renderStatusBar() string {
 	var left string
-	if m.toast != "" {
+	switch {
+	case m.toast != "":
 		left = m.st.Success.Render(output.IconSuccess+" ") + m.st.Subtle.Render(m.toast)
-	} else if m.running {
+	case m.running:
 		left = m.st.Muted.Render("Ctrl+C cancel · Ctrl+T thinking · PgUp/PgDn scroll")
-	} else {
+	default:
 		left = m.st.Muted.Render("Enter send · / commands · Ctrl+B brand · Ctrl+T thinking · Ctrl+L new · Ctrl+C quit")
 	}
 

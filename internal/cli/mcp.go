@@ -202,7 +202,7 @@ func buildToolCallExample(tool *mcpclient.Tool, fields []mcpclient.SchemaField) 
 		if !f.Required || f.Type == "object" {
 			continue
 		}
-		placeholder := "<value>"
+		var placeholder string
 		switch {
 		case f.Path == "action" && tool.IsWrite():
 			placeholder = "prepare"
@@ -511,15 +511,16 @@ func setNestedArg(dst map[string]any, path []string, value any) {
 }
 
 func findConfirmationToken(v any) string {
-	switch m := v.(type) {
-	case map[string]any:
-		if tok, ok := m["confirmation_token"].(string); ok && strings.TrimSpace(tok) != "" {
-			return strings.TrimSpace(tok)
-		}
-		for _, child := range m {
-			if tok := findConfirmationToken(child); tok != "" {
-				return tok
-			}
+	m, ok := v.(map[string]any)
+	if !ok {
+		return ""
+	}
+	if tok, ok := m["confirmation_token"].(string); ok && strings.TrimSpace(tok) != "" {
+		return strings.TrimSpace(tok)
+	}
+	for _, child := range m {
+		if tok := findConfirmationToken(child); tok != "" {
+			return tok
 		}
 	}
 	return ""

@@ -147,7 +147,7 @@ func loginBrowser(
 	if err != nil {
 		return nil, fmt.Errorf("bind local OAuth callback listener: %w", err)
 	}
-	defer listener.Close()
+	defer func() { _ = listener.Close() }()
 
 	addr := listener.Addr().(*net.TCPAddr)
 	redirectURI := fmt.Sprintf("http://127.0.0.1:%d%s", addr.Port, defaultCallbackPath)
