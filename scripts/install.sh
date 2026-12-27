@@ -46,6 +46,18 @@ resolve_version() {
     echo "$VERSION"
     return
   fi
+  # Resolve via the HTML /releases/latest redirect first so shared NAT/CI IPs
+  # do not hit GitHub's 60 req/hr unauthenticated REST API rate limit.
+  effective_url="$(curl -fsSL -o /dev/null -w '%{url_effective}' "https://github.com/${REPO}/releases/latest" 2>/dev/null || true)"
+  case "$effective_url" in
+    */releases/tag/*)
+      tag="${effective_url##*/}"
+      if [ -n "$tag" ]; then
+        echo "$tag"
+        return
+      fi
+      ;;
+  esac
   tag="$(curl -fsSL "https://api.github.com/repos/${REPO}/releases/latest" \
     | sed -n 's/.*"tag_name"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' \
     | head -n 1)"
