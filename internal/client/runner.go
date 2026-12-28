@@ -1,0 +1,283 @@
+package client
+
+import (
+	"bufio"
+	"context"
+	"encoding/json"
+	"fmt"
+	"io"
+	"net/http"
+	"net/url"
+	"strings"
+	"time"
+)
+
+const runnerTaskTokenHeader = "X-Runner-Task-Token"
+
+// RunnerProviderSpec describes one locally probed CLI provider during runner registration.
+type RunnerProviderSpec struct {
+	Provider     string          `json:"provider"`
+	CLIVersion   string          `json:"cli_version,omitempty"`
+	Capabilities json.RawMessage `json:"capabilities,omitempty"`
+}
+
+// RegisterRunnerRequest registers or updates agent runners for the authenticated user.
+type RegisterRunnerRequest struct {
+	MachineKey    string               `json:"machine_key"`
+	MachineName   string               `json:"machine_name,omitempty"`
+	OS            string               `json:"os,omitempty"`
+	Arch          string               `json:"arch,omitempty"`
+	DaemonVersion string               `json:"daemon_version,omitempty"`
+	Providers     []RunnerProviderSpec `json:"providers"`
+}
+
+// RunnerView mirrors the cloud-side registered agent runner descriptor.
+type RunnerView struct {
+	RunnerID      string          `json:"runner_id"`
+	MachineKey    string          `json:"machine_key"`
+	MachineName   string          `json:"machine_name"`
+	OS            string          `json:"os"`
+	Arch          string          `json:"arch"`
+	Provider      string          `json:"provider"`
+	CLIVersion    string          `json:"cli_version,omitempty"`
+	DaemonVersion string          `json:"daemon_version,omitempty"`
+	Status        string          `json:"status"`
+	Capabilities  json.RawMessage `json:"capabilities,omitempty"`
+	LastSeenAt    time.Time       `json:"last_seen_at"`
+}
+
+// RegisterRunnerResponse wraps POST /api/v1/runners/register data.
+type RegisterRunnerResponse struct {
+	Data struct {
+		Runners []RunnerView `json:"runners"`
+	} `json:"data"`
+}
+
+// ListRunnersResponse wraps GET /api/v1/runners data.
+type ListRunnersResponse struct {
+	Data struct {
+		Runners []RunnerView `json:"runners"`
+	} `json:"data"`
+}
+
+// RunnerSignal is a lightweight server-to-runner wakeup event delivered over SSE.
+type RunnerSignal struct {
+	Type      string `json:"type"`
+	RunnerID  int64  `json:"runner_id,omitempty"`
+	TaskID    int64  `json:"task_id,omitempty"`
+	RequestID string `json:"request_id,omitempty"`
+	Path      string `json:"path,omitempty"`
+	Name      string `json:"name,omitempty"`
+	Timestamp int64  `json:"timestamp"`
+}
+
+// RunnerDirEntry describes one subdirectory returned to the cloud directory browser.
+type RunnerDirEntry struct {
+	Name      string `json:"name"`
+	Path      string `json:"path"`
+	IsGitRepo bool   `json:"is_git_repo,omitempty"`
+}
+
+// RespondFSListRequest sends the result of a cloud-initiated fs:list directory browse.
+type RespondFSListRequest struct {
+	RequestID   string           `json:"request_id"`
+	CurrentPath string           `json:"current_path"`
+	ParentPath  string           `json:"parent_path,omitempty"`
+	Entries     []RunnerDirEntry `json:"entries"`
+	Error       string           `json:"error,omitempty"`
+}
+
+// RunnerTaskEvent is a single progress/transcript item reported by the runner.
+type RunnerTaskEvent struct {
+	Seq       int64           `json:"seq"`
+	Type      string          `json:"type"`
+	Content   string          `json:"content,omitempty"`
+	Tool      string          `json:"tool,omitempty"`
+	CallID    string          `json:"call_id,omitempty"`
+	Data      json.RawMessage `json:"data,omitempty"`
+	Timestamp int64           `json:"timestamp,omitempty"`
+}
+
+// RunnerTaskView mirrors a cloud-dispatched agent runner task.
+type RunnerTaskView struct {
+	TaskID            string            `json:"task_id"`
+	RunnerID          string            `json:"runner_id"`
+	Status            string            `json:"status"`
+	Prompt            string            `json:"prompt"`
+	Model             string            `json:"model,omitempty"`
+	TimeoutSeconds    int32             `json:"timeout_seconds,omitempty"`
+	CwdHint           string            `json:"cwd_hint,omitempty"`
+	ResumeSessionID   string            `json:"resume_session_id,omitempty"`
+	ProviderSessionID string            `json:"provider_session_id,omitempty"`
+	OutputSummary     string            `json:"output_summary,omitempty"`
+	Events            []RunnerTaskEvent `json:"events,omitempty"`
+	Usage             json.RawMessage   `json:"usage,omitempty"`
+	ErrorCode         string            `json:"error_code,omitempty"`
+	ErrorMessage      string            `json:"error_message,omitempty"`
+}
+
+// ClaimedRunnerTask carries a claimed task and its single-use task token.
+type ClaimedRunnerTask struct {
+	Task      RunnerTaskView `json:"task"`
+	TaskToken string         `json:"task_token"`
+}
+
+// CompleteRunnerTaskRequest finalizes an agent runner task on the cloud server.
+type CompleteRunnerTaskRequest struct {
+	Status            string          `json:"status"`
+	OutputSummary     string          `json:"output_summary,omitempty"`
+	Usage             json.RawMessage `json:"usage,omitempty"`
+	ProviderSessionID string          `json:"provider_session_id,omitempty"`
+	ErrorCode         string          `json:"error_code,omitempty"`
+	ErrorMessage      string          `json:"error_message,omitempty"`
+}
+
+// RegisterRunners registers the runner's discovered CLI providers.
+func (c *Client) RegisterRunners(ctx context.Context, req RegisterRunnerRequest) ([]RunnerView, error) {
+	var resp RegisterRunnerResponse
+	if err := c.doJSON(ctx, http.MethodPost, "/api/v1/runners/register", req, nil, &resp); err != nil {
+		return nil, err
+	}
+	return resp.Data.Runners, nil
+}
+
+// ListRunners lists all registered agent runners for the authenticated user.
+func (c *Client) ListRunners(ctx context.Context) ([]RunnerView, error) {
+	var resp ListRunnersResponse
+	if err := c.doJSON(ctx, http.MethodGet, "/api/v1/runners", nil, nil, &resp); err != nil {
+		return nil, err
+	}
+	return resp.Data.Runners, nil
+}
+
+// HeartbeatRunners refreshes liveness and status for the active runner IDs.
+func (c *Client) HeartbeatRunners(ctx context.Context, runnerIDs []string, status string) error {
+	payload := map[string]any{
+		"runner_ids": runnerIDs,
+		"status":     status,
+	}
+	return c.doJSON(ctx, http.MethodPost, "/api/v1/runners/heartbeat", payload, nil, nil)
+}
+
+// ClaimRunnerTask atomically claims the next queued task for any of runnerIDs.
+// Returns (nil, nil) when no queued task is available (HTTP 204).
+func (c *Client) ClaimRunnerTask(ctx context.Context, runnerIDs []string) (*ClaimedRunnerTask, error) {
+	bodyBytes, err := json.Marshal(map[string]any{
+		"runner_ids": runnerIDs,
+	})
+	if err != nil {
+		return nil, err
+	}
+	resp, err := c.doHTTPWithRetry(
+		ctx,
+		http.MethodPost,
+		"/api/v1/runners/tasks/claim",
+		bodyBytes,
+		"application/json",
+		nil,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode == http.StatusNoContent {
+		return nil, nil
+	}
+	var env struct {
+		Data ClaimedRunnerTask `json:"data"`
+	}
+	if err := json.NewDecoder(io.LimitReader(resp.Body, 4<<20)).Decode(&env); err != nil {
+		return nil, fmt.Errorf("decode claimed runner task: %w", err)
+	}
+	return &env.Data, nil
+}
+
+// StartRunnerTask transitions a claimed task to running.
+func (c *Client) StartRunnerTask(ctx context.Context, taskID, taskToken string) error {
+	path := "/api/v1/runners/tasks/" + url.PathEscape(taskID) + "/start"
+	headers := map[string]string{
+		runnerTaskTokenHeader: taskToken,
+	}
+	return c.doJSON(ctx, http.MethodPost, path, nil, headers, nil)
+}
+
+// ReportRunnerEvents flushes batched progress events and renews the task lease.
+func (c *Client) ReportRunnerEvents(
+	ctx context.Context,
+	taskID, taskToken, providerSessionID string,
+	events []RunnerTaskEvent,
+) error {
+	path := "/api/v1/runners/tasks/" + url.PathEscape(taskID) + "/events"
+	headers := map[string]string{
+		runnerTaskTokenHeader: taskToken,
+	}
+	payload := map[string]any{
+		"provider_session_id": providerSessionID,
+		"events":              events,
+	}
+	return c.doJSON(ctx, http.MethodPost, path, payload, headers, nil)
+}
+
+// CompleteRunnerTask submits the terminal status and output summary for a task.
+func (c *Client) CompleteRunnerTask(
+	ctx context.Context,
+	taskID, taskToken string,
+	req CompleteRunnerTaskRequest,
+) error {
+	path := "/api/v1/runners/tasks/" + url.PathEscape(taskID) + "/complete"
+	headers := map[string]string{
+		runnerTaskTokenHeader: taskToken,
+	}
+	return c.doJSON(ctx, http.MethodPost, path, req, headers, nil)
+}
+
+// RespondRunnerFSList sends local directory listing results back to the cloud server.
+func (c *Client) RespondRunnerFSList(ctx context.Context, req RespondFSListRequest) error {
+	return c.doJSON(ctx, http.MethodPost, "/api/v1/runners/fs/respond", req, nil, nil)
+}
+
+// StreamRunnerSignals listens to GET /api/v1/runners/stream SSE wakeup events until EOF or ctx cancel.
+func (c *Client) StreamRunnerSignals(ctx context.Context, onSignal func(RunnerSignal)) error {
+	req, err := c.newRequest(ctx, http.MethodGet, "/api/v1/runners/stream", nil, "text/event-stream", nil)
+	if err != nil {
+		return err
+	}
+	resp, err := c.streamClient.Do(req)
+	if err != nil {
+		return MapError(fmt.Errorf("stream /api/v1/runners/stream: %w", err))
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return MapError(decodeAPIError(resp))
+	}
+
+	reader := bufio.NewReaderSize(resp.Body, 32*1024)
+	var dataLines []string
+	flush := func() {
+		if len(dataLines) == 0 {
+			return
+		}
+		payload := strings.Join(dataLines, "\n")
+		dataLines = dataLines[:0]
+		var sig RunnerSignal
+		if err := json.Unmarshal([]byte(payload), &sig); err == nil && sig.Type != "" && onSignal != nil {
+			onSignal(sig)
+		}
+	}
+	for {
+		line, err := reader.ReadString('\n')
+		trimmed := strings.TrimRight(line, "\r\n")
+		if trimmed == "" {
+			flush()
+		} else if strings.HasPrefix(trimmed, "data:") {
+			dataLines = append(dataLines, strings.TrimSpace(strings.TrimPrefix(trimmed, "data:")))
+		}
+		if err != nil {
+			if err == io.EOF {
+				flush()
+				return nil
+			}
+			return err
+		}
+	}
+}
