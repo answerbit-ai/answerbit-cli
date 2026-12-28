@@ -108,11 +108,11 @@ type codexRPCClient struct {
 	turnError       string
 	reconnectErrors int
 	finalText       strings.Builder
-	deltaBuf    strings.Builder
-	hasItemText bool
-	usageRaw    json.RawMessage
-	turnDoneCh  chan bool
-	turnDone    bool
+	deltaBuf        strings.Builder
+	hasItemText     bool
+	usageRaw        json.RawMessage
+	turnDoneCh      chan bool
+	turnDone        bool
 }
 
 func newCodexRPCClient(stdin io.Writer, msgCh chan<- Message) *codexRPCClient {

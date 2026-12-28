@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"runtime"
 	"sync"
 	"testing"
 	"time"
@@ -28,6 +29,17 @@ echo '{"type":"system","session_id":"s-1"}'
 echo '{"type":"assistant","message":{"content":[{"type":"text","text":"runner ok"}]}}'
 echo '{"type":"result","result":"runner ok","is_error":false,"session_id":"s-1"}'
 `
+	if runtime.GOOS == "windows" {
+		fakeClaude = filepath.Join(binDir, "claude.cmd")
+		script = "@echo off\r\n" +
+			"if \"%1\"==\"--version\" (\r\n" +
+			"  echo 2.1.0 ^(Claude Code^)\r\n" +
+			"  exit /b 0\r\n" +
+			")\r\n" +
+			"echo {\"type\":\"system\",\"session_id\":\"s-1\"}\r\n" +
+			"echo {\"type\":\"assistant\",\"message\":{\"content\":[{\"type\":\"text\",\"text\":\"runner ok\"}]}}\r\n" +
+			"echo {\"type\":\"result\",\"result\":\"runner ok\",\"is_error\":false,\"session_id\":\"s-1\"}\r\n"
+	}
 	if err := os.WriteFile(fakeClaude, []byte(script), 0o755); err != nil {
 		t.Fatalf("write fake claude: %v", err)
 	}
