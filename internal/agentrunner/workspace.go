@@ -187,7 +187,7 @@ func createAllowedDirectory(
 	}
 	cur, par, list, listErr := listAllowedDirectories(target, defaultDir, allowed)
 	if listErr != nil {
-		return target, parent, nil, nil
+		return target, parent, nil, listErr
 	}
 	return cur, par, list, nil
 }

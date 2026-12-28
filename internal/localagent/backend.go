@@ -7,7 +7,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -17,6 +16,7 @@ import (
 	"time"
 )
 
+// Supported local CLI agent provider identifiers.
 const (
 	ProviderClaude      = "claude"
 	ProviderCodeBuddy   = "codebuddy"
@@ -239,12 +239,4 @@ func (l *limitedWriter) Write(p []byte) (int, error) {
 		}
 	}
 	return len(p), nil
-}
-
-func readAllCapped(r io.Reader, limit int64) string {
-	if r == nil {
-		return ""
-	}
-	data, _ := io.ReadAll(io.LimitReader(r, limit))
-	return strings.TrimSpace(string(data))
 }
