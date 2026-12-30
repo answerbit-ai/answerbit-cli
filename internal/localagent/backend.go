@@ -43,11 +43,47 @@ type ProbedCLI struct {
 	Capabilities json.RawMessage `json:"capabilities,omitempty"`
 }
 
+// AttachmentFile describes a task attachment downloaded locally for a single run.
+type AttachmentFile struct {
+	AttachmentID string
+	FileName     string
+	MimeType     string
+	Path         string
+}
+
+// InteractionRequest represents an in-flight approval or user-input prompt from a local CLI.
+type InteractionRequest struct {
+	Kind     string
+	Title    string
+	Prompt   string
+	ToolName string
+	Command  string
+	Options  []string
+}
+
+// InteractionResponse carries the user's decision or answer back to a paused local CLI.
+type InteractionResponse struct {
+	InteractionID  string
+	Decision       string
+	Answer         string
+	SelectedOption string
+}
+
+// InteractionHandler bridges a local CLI approval or question prompt to the cloud control plane.
+type InteractionHandler func(ctx context.Context, req InteractionRequest) (InteractionResponse, error)
+
 // ExecOptions controls a single non-interactive local CLI task run.
 type ExecOptions struct {
 	Cwd             string
 	Model           string
+	ReasoningEffort string
+	PermissionMode  string
 	ResumeSessionID string
+	MCPConfigPath   string
+	MCPServerURL    string
+	MCPBearerToken  string
+	Attachments     []AttachmentFile
+	OnInteraction   InteractionHandler
 	Timeout         time.Duration
 }
 
@@ -139,10 +175,7 @@ func Probe(ctx context.Context, allowlist []string) []ProbedCLI {
 		if !ok {
 			continue
 		}
-		caps, _ := json.Marshal(map[string]any{
-			"protocol":    c.protocol,
-			"min_version": minRequired,
-		})
+		caps := probeProviderCapabilities(ctx, c.provider, binPath, c.protocol, minRequired)
 		results = append(results, ProbedCLI{
 			Provider:     c.provider,
 			Executable:   binPath,

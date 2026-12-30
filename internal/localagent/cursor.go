@@ -24,7 +24,9 @@ func (b *cursorBackend) Execute(ctx context.Context, prompt string, opts ExecOpt
 	args := []string{
 		"-p",
 		"--output-format", "stream-json",
-		"--yolo",
+	}
+	if opts.PermissionMode != "read_only" && opts.PermissionMode != "plan" {
+		args = append(args, "--yolo")
 	}
 	if opts.Cwd != "" {
 		args = append(args, "--workspace", opts.Cwd)

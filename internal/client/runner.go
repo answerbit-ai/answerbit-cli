@@ -62,13 +62,54 @@ type ListRunnersResponse struct {
 
 // RunnerSignal is a lightweight server-to-runner wakeup event delivered over SSE.
 type RunnerSignal struct {
-	Type      string `json:"type"`
-	RunnerID  int64  `json:"runner_id,omitempty"`
-	TaskID    int64  `json:"task_id,omitempty"`
-	RequestID string `json:"request_id,omitempty"`
-	Path      string `json:"path,omitempty"`
-	Name      string `json:"name,omitempty"`
-	Timestamp int64  `json:"timestamp"`
+	Type      string          `json:"type"`
+	RunnerID  int64           `json:"runner_id,omitempty"`
+	TaskID    int64           `json:"task_id,omitempty"`
+	RequestID string          `json:"request_id,omitempty"`
+	Path      string          `json:"path,omitempty"`
+	Name      string          `json:"name,omitempty"`
+	Payload   json.RawMessage `json:"payload,omitempty"`
+	Timestamp int64           `json:"timestamp"`
+}
+
+// RunnerTaskAttachment describes one cloud attachment bound to a dispatched task.
+type RunnerTaskAttachment struct {
+	AttachmentID string `json:"attachment_id"`
+	FileName     string `json:"file_name"`
+	MimeType     string `json:"mime_type"`
+	SizeBytes    int64  `json:"size_bytes"`
+}
+
+// RunnerInteractionRequest reports a paused approval or question prompt to the cloud server.
+type RunnerInteractionRequest struct {
+	InteractionID string   `json:"interaction_id,omitempty"`
+	Kind          string   `json:"kind"`
+	Title         string   `json:"title,omitempty"`
+	Prompt        string   `json:"prompt"`
+	ToolName      string   `json:"tool_name,omitempty"`
+	Command       string   `json:"command,omitempty"`
+	Options       []string `json:"options,omitempty"`
+}
+
+// RunnerInteractionPending mirrors the server-assigned pending interaction descriptor.
+type RunnerInteractionPending struct {
+	InteractionID   string   `json:"interaction_id"`
+	Kind            string   `json:"kind"`
+	Title           string   `json:"title,omitempty"`
+	Prompt          string   `json:"prompt"`
+	ToolName        string   `json:"tool_name,omitempty"`
+	Command         string   `json:"command,omitempty"`
+	Options         []string `json:"options,omitempty"`
+	CreatedAtUnixMs int64    `json:"created_at_unix_ms"`
+}
+
+// RunnerInteractionResponse carries the user's approval decision or answer back from cloud.
+type RunnerInteractionResponse struct {
+	InteractionID     string `json:"interaction_id"`
+	Decision          string `json:"decision"`
+	Answer            string `json:"answer,omitempty"`
+	SelectedOption    string `json:"selected_option,omitempty"`
+	RespondedAtUnixMs int64  `json:"responded_at_unix_ms"`
 }
 
 // RunnerDirEntry describes one subdirectory returned to the cloud directory browser.
@@ -76,6 +117,7 @@ type RunnerDirEntry struct {
 	Name      string `json:"name"`
 	Path      string `json:"path"`
 	IsGitRepo bool   `json:"is_git_repo,omitempty"`
+	GitBranch string `json:"git_branch,omitempty"`
 }
 
 // RespondFSListRequest sends the result of a cloud-initiated fs:list directory browse.
@@ -83,6 +125,7 @@ type RespondFSListRequest struct {
 	RequestID   string           `json:"request_id"`
 	CurrentPath string           `json:"current_path"`
 	ParentPath  string           `json:"parent_path,omitempty"`
+	GitBranch   string           `json:"git_branch,omitempty"`
 	Entries     []RunnerDirEntry `json:"entries"`
 	Error       string           `json:"error,omitempty"`
 }
@@ -100,20 +143,27 @@ type RunnerTaskEvent struct {
 
 // RunnerTaskView mirrors a cloud-dispatched agent runner task.
 type RunnerTaskView struct {
-	TaskID            string            `json:"task_id"`
-	RunnerID          string            `json:"runner_id"`
-	Status            string            `json:"status"`
-	Prompt            string            `json:"prompt"`
-	Model             string            `json:"model,omitempty"`
-	TimeoutSeconds    int32             `json:"timeout_seconds,omitempty"`
-	CwdHint           string            `json:"cwd_hint,omitempty"`
-	ResumeSessionID   string            `json:"resume_session_id,omitempty"`
-	ProviderSessionID string            `json:"provider_session_id,omitempty"`
-	OutputSummary     string            `json:"output_summary,omitempty"`
-	Events            []RunnerTaskEvent `json:"events,omitempty"`
-	Usage             json.RawMessage   `json:"usage,omitempty"`
-	ErrorCode         string            `json:"error_code,omitempty"`
-	ErrorMessage      string            `json:"error_message,omitempty"`
+	TaskID            string                 `json:"task_id"`
+	ThreadID          string                 `json:"thread_id,omitempty"`
+	RunnerID          string                 `json:"runner_id"`
+	Status            string                 `json:"status"`
+	Prompt            string                 `json:"prompt"`
+	Model             string                 `json:"model,omitempty"`
+	ReasoningEffort   string                 `json:"reasoning_effort,omitempty"`
+	PermissionMode    string                 `json:"permission_mode,omitempty"`
+	IsolationMode     string                 `json:"isolation_mode,omitempty"`
+	InjectMCP         *bool                  `json:"inject_mcp,omitempty"`
+	TimeoutSeconds    int32                  `json:"timeout_seconds,omitempty"`
+	CwdHint           string                 `json:"cwd_hint,omitempty"`
+	ResumeSessionID   string                 `json:"resume_session_id,omitempty"`
+	ProviderSessionID string                 `json:"provider_session_id,omitempty"`
+	OutputSummary     string                 `json:"output_summary,omitempty"`
+	Events            []RunnerTaskEvent      `json:"events,omitempty"`
+	Usage             json.RawMessage        `json:"usage,omitempty"`
+	Artifacts         json.RawMessage        `json:"artifacts,omitempty"`
+	Attachments       []RunnerTaskAttachment `json:"attachments,omitempty"`
+	ErrorCode         string                 `json:"error_code,omitempty"`
+	ErrorMessage      string                 `json:"error_message,omitempty"`
 }
 
 // ClaimedRunnerTask carries a claimed task and its single-use task token.
@@ -127,6 +177,7 @@ type CompleteRunnerTaskRequest struct {
 	Status            string          `json:"status"`
 	OutputSummary     string          `json:"output_summary,omitempty"`
 	Usage             json.RawMessage `json:"usage,omitempty"`
+	Artifacts         json.RawMessage `json:"artifacts,omitempty"`
 	ProviderSessionID string          `json:"provider_session_id,omitempty"`
 	ErrorCode         string          `json:"error_code,omitempty"`
 	ErrorMessage      string          `json:"error_message,omitempty"`

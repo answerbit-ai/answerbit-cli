@@ -64,10 +64,12 @@ func (b *antigravityBackend) Execute(ctx context.Context, prompt string, opts Ex
 
 	args := []string{
 		"-p", prompt,
-		"--dangerously-skip-permissions",
 		"--output-format", "stream-json",
 		"--print-timeout", printTimeout.String(),
 		"--log-file", logPath,
+	}
+	if opts.PermissionMode != "read_only" && opts.PermissionMode != "plan" {
+		args = append(args, "--dangerously-skip-permissions")
 	}
 	if opts.Model != "" {
 		args = append(args, "--model", opts.Model)
