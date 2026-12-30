@@ -71,10 +71,6 @@ func readGitBranch(dir string) string {
 	return head
 }
 
-func collectGitArtifacts(ctx context.Context, dir string) json.RawMessage {
-	return collectGitArtifactsWithWorktree(ctx, dir, "")
-}
-
 func collectGitArtifactsWithWorktree(ctx context.Context, dir, worktreePath string) json.RawMessage {
 	branch := readGitBranch(dir)
 	if branch == "" && worktreePath == "" {
