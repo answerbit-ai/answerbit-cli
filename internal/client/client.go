@@ -96,6 +96,16 @@ func New(opts Options) (*Client, error) {
 	}, nil
 }
 
+// BaseURL returns the normalized Answerbit API base URL configured on this client.
+func (c *Client) BaseURL() string {
+	return c.baseURL
+}
+
+// APIKey returns the OpenAPI bearer credential configured on this client.
+func (c *Client) APIKey() string {
+	return c.apiKey
+}
+
 // sameOriginRedirectPolicy prevents leaking OpenAPI credentials on cross-origin or HTTPS->HTTP redirects.
 func sameOriginRedirectPolicy(origin *url.URL) func(*http.Request, []*http.Request) error {
 	return func(req *http.Request, via []*http.Request) error {

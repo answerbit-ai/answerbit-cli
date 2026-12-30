@@ -5,6 +5,7 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/hex"
+	"encoding/json"
 	"fmt"
 	"io"
 	"os"
@@ -23,6 +24,8 @@ import (
 
 const (
 	heartbeatInterval    = 30 * time.Second
+	probeRefreshInterval = 10 * time.Minute
+	leaseRenewPeriod     = 45 * time.Second
 	eventFlushPeriod     = 150 * time.Millisecond
 	maxFlushBytes        = 32 << 10
 	claimThrottle        = time.Second
@@ -38,6 +41,7 @@ type Options struct {
 	Workspaces     []string
 	Providers      []string
 	MaxConcurrency int
+	InjectMCP      bool
 	LogOut         io.Writer
 }
 
@@ -49,6 +53,10 @@ type Service struct {
 	defaultWorkdir string
 	slots          chan struct{}
 	reports        *reportQueue
+	activeTasks    *activeTaskTracker
+	pathLocks      *pathLocker
+	awake          *awakeGuard
+	interactions   *interactionWaiter
 
 	mu            sync.RWMutex
 	runnerByID    map[string]localagent.ProbedCLI
@@ -87,6 +95,10 @@ func New(opts Options) (*Service, error) {
 		defaultWorkdir: defaultWorkdir,
 		slots:          make(chan struct{}, opts.MaxConcurrency),
 		reports:        newReportQueue(opts.ConfigDir),
+		activeTasks:    newActiveTaskTracker(opts.ConfigDir),
+		pathLocks:      newPathLocker(),
+		awake:          newAwakeGuard(),
+		interactions:   newInteractionWaiter(),
 		runnerByID:     make(map[string]localagent.ProbedCLI),
 		runningCancel:  make(map[string]context.CancelFunc),
 		claimWakeCh:    make(chan struct{}, 1),
@@ -103,15 +115,16 @@ func (s *Service) Run(ctx context.Context) error {
 		return err
 	}
 	s.logf(
-		"runner online: machine=%s (%s) providers=%d max_concurrency=%d",
+		"runner online: machine=%s (%s) providers=%d max_concurrency=%d inject_mcp=%v",
 		s.opts.MachineName,
 		s.machineKey,
 		len(probed),
 		s.opts.MaxConcurrency,
+		s.opts.InjectMCP,
 	)
 
 	var wg sync.WaitGroup
-	wg.Add(4)
+	wg.Add(5)
 	go func() {
 		defer wg.Done()
 		s.sseLoop(ctx)
@@ -128,7 +141,12 @@ func (s *Service) Run(ctx context.Context) error {
 		defer wg.Done()
 		s.reportFlushLoop(ctx)
 	}()
+	go func() {
+		defer wg.Done()
+		s.probeRefreshLoop(ctx)
+	}()
 
+	s.activeTasks.RecoverOrphans(ctx, s.opts.Client, s.reports, s.logf)
 	s.reports.Flush(ctx, s.opts.Client, s.logf)
 	s.triggerClaim()
 
@@ -203,6 +221,10 @@ func (s *Service) sseLoop(ctx context.Context) {
 				}
 			case "runner:probe":
 				go s.handleRemoteProbe(ctx)
+			case "task:interaction_response":
+				if sig.RequestID != "" {
+					s.interactions.Deliver(sig.RequestID, sig.Payload)
+				}
 			}
 		})
 		if ctx.Err() != nil {
@@ -314,39 +336,102 @@ func (s *Service) executeTask(parentCtx context.Context, claimed *client.Claimed
 	s.registerRunning(task.TaskID, cancel)
 	defer s.unregisterRunning(task.TaskID, cancel)
 
-	if err := s.opts.Client.StartRunnerTask(taskCtx, task.TaskID, token); err != nil {
-		s.logf("start task %s failed: %v", task.TaskID, err)
-		return
-	}
-	s.logf("running task %s via %s", task.TaskID, cliInfo.Provider)
-
-	backend, err := localagent.NewBackend(cliInfo.Provider, cliInfo.Executable)
-	if err != nil {
-		s.finishWithError(task.TaskID, token, "unsupported_provider", err.Error())
-		return
-	}
 	cwd, err := resolveAllowedCwd(task.CwdHint, s.defaultWorkdir, s.workspaces)
 	if err != nil {
 		s.finishWithError(task.TaskID, token, "cwd_not_allowed", err.Error())
 		return
 	}
-	sess, err := backend.Execute(taskCtx, task.Prompt, localagent.ExecOptions{
-		Cwd:             cwd,
+	releaseAwake := s.awake.Acquire()
+	defer releaseAwake()
+
+	execDir := cwd
+	var wt *worktreeHandle
+	if strings.EqualFold(strings.TrimSpace(task.IsolationMode), "worktree") {
+		wt, err = prepareWorktree(taskCtx, cwd, task.TaskID)
+		if err != nil {
+			s.finishWithError(task.TaskID, token, "worktree_failed", err.Error())
+			return
+		}
+		execDir = wt.worktreePath
+	} else {
+		unlockDir, lockErr := s.pathLocks.Lock(taskCtx, cwd)
+		if lockErr != nil {
+			s.finishWithError(task.TaskID, token, "cancelled", lockErr.Error())
+			return
+		}
+		defer unlockDir()
+	}
+
+	s.activeTasks.Track(task.TaskID, token, task.RunnerID)
+	defer s.activeTasks.Untrack(task.TaskID)
+
+	if err := s.opts.Client.StartRunnerTask(taskCtx, task.TaskID, token); err != nil {
+		if wt != nil {
+			wt.CleanupIfClean(context.Background())
+		}
+		s.logf("start task %s failed: %v", task.TaskID, err)
+		return
+	}
+	s.logf("running task %s via %s in %s", task.TaskID, cliInfo.Provider, execDir)
+
+	backend, err := localagent.NewBackend(cliInfo.Provider, cliInfo.Executable)
+	if err != nil {
+		if wt != nil {
+			wt.CleanupIfClean(context.Background())
+		}
+		s.finishWithError(task.TaskID, token, "unsupported_provider", err.Error())
+		return
+	}
+
+	shouldInjectMCP := s.opts.InjectMCP
+	if task.InjectMCP != nil {
+		shouldInjectMCP = *task.InjectMCP
+	}
+	var mcpCfg mcpInjection
+	if shouldInjectMCP {
+		mcpCfg = prepareMCPInjection(cliInfo.Provider, s.opts.Client.BaseURL(), s.opts.Client.APIKey())
+		defer mcpCfg.cleanup()
+	}
+
+	downloaded, attErr := downloadTaskAttachments(taskCtx, s.opts.Client, task.TaskID, token, task.Attachments)
+	if attErr != nil {
+		if wt != nil {
+			wt.CleanupIfClean(context.Background())
+		}
+		s.finishWithError(task.TaskID, token, "attachment_download_failed", attErr.Error())
+		return
+	}
+	defer downloaded.cleanup()
+
+	effectivePrompt := appendNonCodexAttachmentsPrompt(task.Prompt, cliInfo.Provider, downloaded.files)
+	sess, err := backend.Execute(taskCtx, effectivePrompt, localagent.ExecOptions{
+		Cwd:             execDir,
 		Model:           strings.TrimSpace(task.Model),
+		ReasoningEffort: strings.TrimSpace(task.ReasoningEffort),
+		PermissionMode:  strings.TrimSpace(task.PermissionMode),
 		ResumeSessionID: task.ResumeSessionID,
+		MCPConfigPath:   mcpCfg.configPath,
+		MCPServerURL:    mcpCfg.serverURL,
+		MCPBearerToken:  mcpCfg.bearerToken,
+		Attachments:     downloaded.files,
+		OnInteraction:   s.makeInteractionHandler(task.TaskID, token),
 		Timeout:         time.Duration(task.TimeoutSeconds) * time.Second,
 	})
 	if err != nil {
+		if wt != nil {
+			wt.CleanupIfClean(context.Background())
+		}
 		s.finishWithError(task.TaskID, token, "spawn_failed", err.Error())
 		return
 	}
 
-	s.streamAndComplete(taskCtx, task.TaskID, token, sess)
+	s.streamAndComplete(taskCtx, task.TaskID, token, execDir, wt, sess)
 }
 
 func (s *Service) streamAndComplete(
 	ctx context.Context,
-	taskID, token string,
+	taskID, token, cwd string,
+	wt *worktreeHandle,
 	sess *localagent.Session,
 ) {
 	var (
@@ -372,6 +457,8 @@ func (s *Service) streamAndComplete(
 
 	ticker := time.NewTicker(eventFlushPeriod)
 	defer ticker.Stop()
+	leaseTicker := time.NewTicker(leaseRenewPeriod)
+	defer leaseTicker.Stop()
 
 	for {
 		select {
@@ -384,10 +471,25 @@ func (s *Service) streamAndComplete(
 				if res.SessionID != "" {
 					sessionID = res.SessionID
 				}
+				var (
+					artifacts   json.RawMessage
+					preservedWT string
+				)
+				if wt != nil {
+					if wt.CleanupIfClean(completeCtx) {
+						preservedWT = wt.worktreePath
+						artifacts = collectGitArtifactsWithWorktree(completeCtx, cwd, preservedWT)
+					} else {
+						artifacts = collectGitArtifactsWithWorktree(completeCtx, wt.repoDir, "")
+					}
+				} else {
+					artifacts = collectGitArtifactsWithWorktree(completeCtx, cwd, "")
+				}
 				completeReq := client.CompleteRunnerTaskRequest{
 					Status:            res.Status,
 					OutputSummary:     res.Output,
 					Usage:             res.Usage,
+					Artifacts:         artifacts,
 					ProviderSessionID: sessionID,
 					ErrorCode:         res.ErrorCode,
 					ErrorMessage:      res.Error,
@@ -421,6 +523,16 @@ func (s *Service) streamAndComplete(
 			}
 		case <-ticker.C:
 			flush()
+		case <-leaseTicker.C:
+			if len(buf) > 0 {
+				flush()
+				continue
+			}
+			renewCtx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
+			if err := s.opts.Client.ReportRunnerEvents(renewCtx, taskID, token, sessionID, nil); err != nil {
+				s.logf("renew lease for task %s failed: %v", taskID, err)
+			}
+			cancel()
 		case <-ctx.Done():
 		}
 	}
@@ -457,6 +569,7 @@ func (s *Service) handleFSMkdir(ctx context.Context, sig client.RunnerSignal) {
 		RequestID:   sig.RequestID,
 		CurrentPath: cur,
 		ParentPath:  parent,
+		GitBranch:   readGitBranch(cur),
 		Entries:     entries,
 	}
 	if err != nil {
@@ -479,6 +592,19 @@ func (s *Service) handleRemoteProbe(ctx context.Context) {
 		return
 	}
 	s.logf("remote probe refreshed %d provider(s)", len(probed))
+}
+
+func (s *Service) probeRefreshLoop(ctx context.Context) {
+	ticker := time.NewTicker(probeRefreshInterval)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+			s.handleRemoteProbe(ctx)
+		}
+	}
 }
 
 func (s *Service) reportFlushLoop(ctx context.Context) {
@@ -538,6 +664,7 @@ func (s *Service) handleFSList(ctx context.Context, sig client.RunnerSignal) {
 		RequestID:   sig.RequestID,
 		CurrentPath: cur,
 		ParentPath:  parent,
+		GitBranch:   readGitBranch(cur),
 		Entries:     entries,
 	}
 	if err != nil {

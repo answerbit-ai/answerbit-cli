@@ -81,6 +81,7 @@ func newRunnerStartCommand(f *Factory) *cobra.Command {
 		workspaces     []string
 		providers      string
 		maxConcurrency int
+		injectMCP      bool
 	)
 	cmd := &cobra.Command{
 		Use:   "start",
@@ -109,6 +110,7 @@ func newRunnerStartCommand(f *Factory) *cobra.Command {
 				Workspaces:     wsList,
 				Providers:      splitCSV(providers),
 				MaxConcurrency: maxConcurrency,
+				InjectMCP:      injectMCP,
 				LogOut:         f.IO.ErrOut,
 			})
 			if err != nil {
@@ -132,6 +134,12 @@ func newRunnerStartCommand(f *Factory) *cobra.Command {
 		"Comma-separated provider allowlist (claude,codebuddy,codex,cursor,antigravity)",
 	)
 	cmd.Flags().IntVar(&maxConcurrency, "max-concurrency", 2, "Maximum concurrent local CLI tasks")
+	cmd.Flags().BoolVar(
+		&injectMCP,
+		"inject-mcp",
+		true,
+		"Non-destructively inject Answerbit MCP into supported local CLIs per task",
+	)
 	return cmd
 }
 
@@ -141,6 +149,7 @@ func newRunnerInstallCommand(f *Factory) *cobra.Command {
 		workspaces     []string
 		providers      string
 		maxConcurrency int
+		injectMCP      bool
 	)
 	cmd := &cobra.Command{
 		Use:   "install",
@@ -167,6 +176,9 @@ func newRunnerInstallCommand(f *Factory) *cobra.Command {
 			}
 			if maxConcurrency > 0 {
 				args = append(args, "--max-concurrency", strconv.Itoa(maxConcurrency))
+			}
+			if !injectMCP {
+				args = append(args, "--inject-mcp=false")
 			}
 			for _, ws := range workspaces {
 				if trimmed := strings.TrimSpace(ws); trimmed != "" {
@@ -195,6 +207,12 @@ func newRunnerInstallCommand(f *Factory) *cobra.Command {
 	cmd.Flags().StringArrayVar(&workspaces, "workspaces", nil, "Optional allowed root directories")
 	cmd.Flags().StringVar(&providers, "providers", "", "Comma-separated provider allowlist")
 	cmd.Flags().IntVar(&maxConcurrency, "max-concurrency", 2, "Maximum concurrent local CLI tasks")
+	cmd.Flags().BoolVar(
+		&injectMCP,
+		"inject-mcp",
+		true,
+		"Non-destructively inject Answerbit MCP into supported local CLIs per task",
+	)
 	return cmd
 }
 

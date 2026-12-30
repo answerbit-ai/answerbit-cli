@@ -23,11 +23,15 @@ type streamJSONBackend struct {
 func (b *streamJSONBackend) Provider() string { return b.provider }
 
 func (b *streamJSONBackend) Execute(ctx context.Context, prompt string, opts ExecOptions) (*Session, error) {
+	permMode := "bypassPermissions"
+	if opts.PermissionMode == "plan" || opts.PermissionMode == "read_only" {
+		permMode = "plan"
+	}
 	args := []string{
 		"-p",
 		"--output-format", "stream-json",
 		"--verbose",
-		"--permission-mode", "bypassPermissions",
+		"--permission-mode", permMode,
 	}
 	if b.provider == ProviderCodeBuddy {
 		// CodeBuddy requires one argument per disallowed tool (variadic flag).
@@ -37,6 +41,12 @@ func (b *streamJSONBackend) Execute(ctx context.Context, prompt string, opts Exe
 	}
 	if opts.Model != "" {
 		args = append(args, "--model", opts.Model)
+	}
+	if b.provider == ProviderClaude && opts.ReasoningEffort != "" {
+		args = append(args, "--effort", opts.ReasoningEffort)
+	}
+	if opts.MCPConfigPath != "" {
+		args = append(args, "--mcp-config", opts.MCPConfigPath)
 	}
 	if opts.ResumeSessionID != "" {
 		args = append(args, "--resume", opts.ResumeSessionID)

@@ -113,6 +113,9 @@ type codexRPCClient struct {
 	usageRaw        json.RawMessage
 	turnDoneCh      chan bool
 	turnDone        bool
+	runCtx          context.Context
+	permissionMode  string
+	onInteraction   InteractionHandler
 }
 
 func newCodexRPCClient(stdin io.Writer, msgCh chan<- Message) *codexRPCClient {
@@ -131,6 +134,9 @@ func (c *codexRPCClient) runTurn(
 	startedAt time.Time,
 	stderrBuf *bytes.Buffer,
 ) Result {
+	c.runCtx = ctx
+	c.permissionMode = strings.TrimSpace(opts.PermissionMode)
+	c.onInteraction = opts.OnInteraction
 	initCtx, initCancel := context.WithTimeout(ctx, codexHandshakeTimeout)
 	_, err := c.request(initCtx, "initialize", map[string]any{
 		"clientInfo": map[string]any{
@@ -155,14 +161,13 @@ func (c *codexRPCClient) runTurn(
 	c.setThreadID(threadID)
 	c.emit(Message{Type: "status", Content: "initialized", SessionID: threadID})
 
+	turnInput := buildCodexTurnInput(prompt, opts.Attachments)
 	turnParams := map[string]any{
 		"threadId": threadID,
-		"input": []map[string]any{
-			{
-				"type": "text",
-				"text": prompt,
-			},
-		},
+		"input":    turnInput,
+	}
+	if strings.TrimSpace(opts.ReasoningEffort) != "" {
+		turnParams["effort"] = strings.TrimSpace(opts.ReasoningEffort)
 	}
 	if _, err := c.request(ctx, "turn/start", turnParams); err != nil {
 		if ctx.Err() != nil {
@@ -202,14 +207,29 @@ func (c *codexRPCClient) startOrResumeThread(ctx context.Context, opts ExecOptio
 
 	startCtx, cancel := context.WithTimeout(ctx, codexHandshakeTimeout)
 	defer cancel()
+	sandbox := "workspace-write"
+	if opts.PermissionMode == "read_only" || opts.PermissionMode == "plan" {
+		sandbox = "read-only"
+	}
+	cfg := map[string]any{}
+	if opts.MCPServerURL != "" && opts.MCPBearerToken != "" {
+		cfg["mcp_servers"] = map[string]any{
+			"answerbit": map[string]any{
+				"url": opts.MCPServerURL,
+				"http_headers": map[string]string{
+					"Authorization": "Bearer " + opts.MCPBearerToken,
+				},
+			},
+		}
+	}
 	startParams := map[string]any{
 		"model":                  nilIfEmpty(opts.Model),
 		"modelProvider":          nil,
 		"profile":                nil,
 		"cwd":                    nilIfEmpty(opts.Cwd),
-		"approvalPolicy":         nil,
-		"sandbox":                nil,
-		"config":                 map[string]any{},
+		"approvalPolicy":         "never",
+		"sandbox":                sandbox,
+		"config":                 cfg,
 		"baseInstructions":       nil,
 		"developerInstructions":  nil,
 		"compactPrompt":          nil,
@@ -368,25 +388,32 @@ func (c *codexRPCClient) handleServerRequest(raw map[string]json.RawMessage) {
 	_ = json.Unmarshal(raw["method"], &method)
 	id := raw["id"]
 
-	// Auto-approve execution/file/permission requests in headless runner mode,
-	// matching Multica's codex.go handleServerRequest.
+	// Handle interactive approval/question requests asynchronously so readLoop never blocks.
 	switch method {
 	case "item/commandExecution/requestApproval", "execCommandApproval":
+		if c.permissionMode == "ask" && c.onInteraction != nil {
+			go c.handleInteractiveApproval(id, "shell", "批准执行命令", raw["params"])
+			return
+		}
 		c.respond(id, map[string]any{"decision": "accept"})
 	case "item/fileChange/requestApproval", "applyPatchApproval":
+		if c.permissionMode == "ask" && c.onInteraction != nil {
+			go c.handleInteractiveApproval(id, "file_change", "批准修改文件", raw["params"])
+			return
+		}
 		c.respond(id, map[string]any{"decision": "accept"})
 	case "item/permissions/requestApproval":
-		var payload struct {
-			Permissions map[string]any `json:"permissions"`
+		if c.permissionMode == "ask" && c.onInteraction != nil {
+			go c.handleInteractivePermissions(id, raw["params"])
+			return
 		}
-		_ = json.Unmarshal(raw["params"], &payload)
-		granted := map[string]any{}
-		for _, key := range []string{"network", "fileSystem"} {
-			if v, ok := payload.Permissions[key]; ok && v != nil {
-				granted[key] = v
-			}
+		c.respond(id, map[string]any{"permissions": extractRequestedPermissions(raw["params"]), "scope": "turn"})
+	case "item/tool/requestUserInput":
+		if c.onInteraction != nil {
+			go c.handleInteractiveQuestion(id, raw["params"])
+			return
 		}
-		c.respond(id, map[string]any{"permissions": granted, "scope": "turn"})
+		c.respond(id, map[string]any{"answers": map[string]any{}})
 	case "mcpServer/elicitation/request":
 		c.respond(id, map[string]any{"action": "accept", "content": nil, "_meta": nil})
 	default:
@@ -394,6 +421,160 @@ func (c *codexRPCClient) handleServerRequest(raw map[string]json.RawMessage) {
 		c.setTurnError(msg)
 		c.respondError(id, -32601, msg)
 	}
+}
+
+func buildCodexTurnInput(prompt string, attachments []AttachmentFile) []map[string]any {
+	var extraPaths []string
+	var imageItems []map[string]any
+	for _, att := range attachments {
+		if strings.HasPrefix(strings.ToLower(att.MimeType), "image/") {
+			imageItems = append(imageItems, map[string]any{
+				"type": "localImage",
+				"path": att.Path,
+			})
+		} else {
+			extraPaths = append(extraPaths, fmt.Sprintf("- %s (%s): %s", att.FileName, att.MimeType, att.Path))
+		}
+	}
+	text := prompt
+	if len(extraPaths) > 0 {
+		text += "\n\n<attached_local_files>\n" + strings.Join(extraPaths, "\n") + "\n</attached_local_files>"
+	}
+	items := []map[string]any{
+		{
+			"type": "text",
+			"text": text,
+		},
+	}
+	return append(items, imageItems...)
+}
+
+func extractRequestedPermissions(params json.RawMessage) map[string]any {
+	var payload struct {
+		Permissions map[string]any `json:"permissions"`
+	}
+	_ = json.Unmarshal(params, &payload)
+	granted := map[string]any{}
+	for _, key := range []string{"network", "fileSystem"} {
+		if v, ok := payload.Permissions[key]; ok && v != nil {
+			granted[key] = v
+		}
+	}
+	return granted
+}
+
+func (c *codexRPCClient) handleInteractiveApproval(
+	id json.RawMessage,
+	toolName, title string,
+	params json.RawMessage,
+) {
+	var payload struct {
+		Command     string `json:"command"`
+		Description string `json:"description"`
+		Reason      string `json:"reason"`
+	}
+	_ = json.Unmarshal(params, &payload)
+	prompt := strings.TrimSpace(payload.Reason)
+	if prompt == "" {
+		prompt = strings.TrimSpace(payload.Description)
+	}
+	if prompt == "" && strings.TrimSpace(payload.Command) != "" {
+		prompt = "请确认是否允许执行该命令：" + strings.TrimSpace(payload.Command)
+	}
+	if prompt == "" {
+		prompt = "Codex 请求批准执行操作"
+	}
+	ctx := c.runCtx
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	resp, err := c.onInteraction(ctx, InteractionRequest{
+		Kind:     "approval",
+		Title:    title,
+		Prompt:   prompt,
+		ToolName: toolName,
+		Command:  strings.TrimSpace(payload.Command),
+		Options:  []string{"accept", "decline"},
+	})
+	if err != nil || resp.Decision != "accept" {
+		c.respond(id, map[string]any{"decision": "decline"})
+		return
+	}
+	c.respond(id, map[string]any{"decision": "accept"})
+}
+
+func (c *codexRPCClient) handleInteractivePermissions(id json.RawMessage, params json.RawMessage) {
+	ctx := c.runCtx
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	resp, err := c.onInteraction(ctx, InteractionRequest{
+		Kind:     "approval",
+		Title:    "批准额外权限",
+		Prompt:   "Codex 请求扩展网络或文件系统权限以继续执行",
+		ToolName: "permissions",
+		Options:  []string{"accept", "decline"},
+	})
+	if err != nil || resp.Decision != "accept" {
+		c.respond(id, map[string]any{"permissions": map[string]any{}, "scope": "turn"})
+		return
+	}
+	c.respond(id, map[string]any{"permissions": extractRequestedPermissions(params), "scope": "turn"})
+}
+
+func (c *codexRPCClient) handleInteractiveQuestion(id json.RawMessage, params json.RawMessage) {
+	var payload struct {
+		Questions []struct {
+			ID       string `json:"id"`
+			Header   string `json:"header"`
+			Question string `json:"question"`
+			Options  []struct {
+				Label string `json:"label"`
+			} `json:"options"`
+		} `json:"questions"`
+	}
+	_ = json.Unmarshal(params, &payload)
+	req := InteractionRequest{
+		Kind:   "question",
+		Title:  "需要你的确认或补充信息",
+		Prompt: "请补充回答以继续执行",
+	}
+	firstQID := "default"
+	if len(payload.Questions) > 0 {
+		q := payload.Questions[0]
+		if q.ID != "" {
+			firstQID = q.ID
+		}
+		if q.Header != "" {
+			req.Title = q.Header
+		}
+		if q.Question != "" {
+			req.Prompt = q.Question
+		}
+		for _, opt := range q.Options {
+			if strings.TrimSpace(opt.Label) != "" {
+				req.Options = append(req.Options, strings.TrimSpace(opt.Label))
+			}
+		}
+	}
+	ctx := c.runCtx
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	resp, err := c.onInteraction(ctx, req)
+	answer := strings.TrimSpace(resp.Answer)
+	if answer == "" {
+		answer = strings.TrimSpace(resp.SelectedOption)
+	}
+	if err != nil || answer == "" {
+		c.respond(id, map[string]any{"answers": map[string]any{}})
+		return
+	}
+	c.respond(id, map[string]any{
+		"answers": map[string]any{
+			firstQID: map[string]any{"answers": []string{answer}},
+		},
+	})
 }
 
 func (c *codexRPCClient) handleNotification(raw map[string]json.RawMessage) {

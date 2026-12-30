@@ -155,6 +155,7 @@ func listAllowedDirectories(
 			Name:      name,
 			Path:      fullPath,
 			IsGitRepo: gitErr == nil,
+			GitBranch: readGitBranch(fullPath),
 		})
 	}
 	sort.Slice(entries, func(i, j int) bool {
