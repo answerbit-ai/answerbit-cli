@@ -143,27 +143,27 @@ type RunnerTaskEvent struct {
 
 // RunnerTaskView mirrors a cloud-dispatched agent runner task.
 type RunnerTaskView struct {
-	TaskID            string            `json:"task_id"`
-	ThreadID          string            `json:"thread_id,omitempty"`
-	RunnerID          string            `json:"runner_id"`
-	Status            string            `json:"status"`
-	Prompt            string            `json:"prompt"`
-	Model             string            `json:"model,omitempty"`
-	ReasoningEffort   string            `json:"reasoning_effort,omitempty"`
-	PermissionMode    string            `json:"permission_mode,omitempty"`
-	IsolationMode     string            `json:"isolation_mode,omitempty"`
-	InjectMCP         *bool             `json:"inject_mcp,omitempty"`
-	TimeoutSeconds    int32             `json:"timeout_seconds,omitempty"`
-	CwdHint           string            `json:"cwd_hint,omitempty"`
-	ResumeSessionID   string            `json:"resume_session_id,omitempty"`
-	ProviderSessionID string            `json:"provider_session_id,omitempty"`
-	OutputSummary     string            `json:"output_summary,omitempty"`
-	Events            []RunnerTaskEvent `json:"events,omitempty"`
+	TaskID            string                 `json:"task_id"`
+	ThreadID          string                 `json:"thread_id,omitempty"`
+	RunnerID          string                 `json:"runner_id"`
+	Status            string                 `json:"status"`
+	Prompt            string                 `json:"prompt"`
+	Model             string                 `json:"model,omitempty"`
+	ReasoningEffort   string                 `json:"reasoning_effort,omitempty"`
+	PermissionMode    string                 `json:"permission_mode,omitempty"`
+	IsolationMode     string                 `json:"isolation_mode,omitempty"`
+	InjectMCP         *bool                  `json:"inject_mcp,omitempty"`
+	TimeoutSeconds    int32                  `json:"timeout_seconds,omitempty"`
+	CwdHint           string                 `json:"cwd_hint,omitempty"`
+	ResumeSessionID   string                 `json:"resume_session_id,omitempty"`
+	ProviderSessionID string                 `json:"provider_session_id,omitempty"`
+	OutputSummary     string                 `json:"output_summary,omitempty"`
+	Events            []RunnerTaskEvent      `json:"events,omitempty"`
 	Usage             json.RawMessage        `json:"usage,omitempty"`
 	Artifacts         json.RawMessage        `json:"artifacts,omitempty"`
 	Attachments       []RunnerTaskAttachment `json:"attachments,omitempty"`
 	ErrorCode         string                 `json:"error_code,omitempty"`
-	ErrorMessage      string            `json:"error_message,omitempty"`
+	ErrorMessage      string                 `json:"error_message,omitempty"`
 }
 
 // ClaimedRunnerTask carries a claimed task and its single-use task token.
