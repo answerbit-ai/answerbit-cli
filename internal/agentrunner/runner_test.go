@@ -56,7 +56,7 @@ echo '{"type":"result","result":"runner ok","is_error":false,"session_id":"s-1"}
 
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
-		case "/api/v1/runners/register":
+		case "/runner/v1/register":
 			w.Header().Set("Content-Type", "application/json")
 			_ = json.NewEncoder(w).Encode(map[string]any{
 				"data": map[string]any{
@@ -69,14 +69,14 @@ echo '{"type":"result","result":"runner ok","is_error":false,"session_id":"s-1"}
 					},
 				},
 			})
-		case "/api/v1/runners/stream":
+		case "/runner/v1/stream":
 			w.Header().Set("Content-Type", "text/event-stream")
 			w.WriteHeader(http.StatusOK)
 			if fl, ok := w.(http.Flusher); ok {
 				fl.Flush()
 			}
 			<-r.Context().Done()
-		case "/api/v1/runners/tasks/claim":
+		case "/runner/v1/tasks/claim":
 			mu.Lock()
 			already := claimedOnce
 			claimedOnce = true
@@ -97,13 +97,13 @@ echo '{"type":"result","result":"runner ok","is_error":false,"session_id":"s-1"}
 					"task_token": "art_testtoken",
 				},
 			})
-		case "/api/v1/runners/tasks/5001/start":
+		case "/runner/v1/tasks/5001/start":
 			mu.Lock()
 			started = true
 			mu.Unlock()
 			w.Header().Set("Content-Type", "application/json")
 			_, _ = w.Write([]byte(`{"data":{"started":true}}`))
-		case "/api/v1/runners/tasks/5001/events":
+		case "/runner/v1/tasks/5001/events":
 			var body struct {
 				Events []client.RunnerTaskEvent `json:"events"`
 			}
@@ -113,7 +113,7 @@ echo '{"type":"result","result":"runner ok","is_error":false,"session_id":"s-1"}
 			mu.Unlock()
 			w.Header().Set("Content-Type", "application/json")
 			_, _ = w.Write([]byte(`{"data":{"accepted":true}}`))
-		case "/api/v1/runners/tasks/5001/complete":
+		case "/runner/v1/tasks/5001/complete":
 			var body client.CompleteRunnerTaskRequest
 			_ = json.NewDecoder(r.Body).Decode(&body)
 			mu.Lock()
@@ -133,8 +133,9 @@ echo '{"type":"result","result":"runner ok","is_error":false,"session_id":"s-1"}
 	defer srv.Close()
 
 	apiClient, err := client.New(client.Options{
-		BaseURL: srv.URL,
-		APIKey:  "sk-test",
+		BaseURL:           srv.URL,
+		APIKey:            "artk_test",
+		AllowedPathPrefix: "/runner/v1",
 	})
 	if err != nil {
 		t.Fatalf("client.New: %v", err)

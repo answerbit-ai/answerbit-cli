@@ -34,6 +34,8 @@ const (
 	EnvAPIKey = "ANSWERBIT_API_KEY"
 	// EnvOAuthToken provides an OAuth 2.1 Bearer access token exclusively for /mcp.
 	EnvOAuthToken = "ANSWERBIT_OAUTH_TOKEN"
+	// EnvRunnerToken provides a device-level Runner token exclusively for /runner/v1/*.
+	EnvRunnerToken = "ANSWERBIT_RUNNER_TOKEN"
 	// EnvBrandID provides a default brand ID when --brand is omitted.
 	EnvBrandID = "ANSWERBIT_BRAND_ID"
 
@@ -91,30 +93,34 @@ func (c *OAuthCredentials) IsExpired(now time.Time, skew time.Duration) bool {
 type Profile struct {
 	BaseURL        string            `json:"base_url,omitempty"`
 	APIKey         string            `json:"api_key,omitempty"`
+	RunnerToken    string            `json:"runner_token,omitempty"`
 	DefaultBrandID string            `json:"default_brand_id,omitempty"`
 	OAuth          *OAuthCredentials `json:"oauth,omitempty"`
 }
 
 // Resolved holds effective runtime settings after merging flags, env vars, and profile values.
 type Resolved struct {
-	Profile        string
-	BaseURL        string
-	BaseURLSource  string
-	APIKey         string
-	APIKeySource   string
-	OAuth          *OAuthCredentials
-	OAuthSource    string
-	DefaultBrandID string
-	BrandSource    string
+	Profile           string
+	BaseURL           string
+	BaseURLSource     string
+	APIKey            string
+	APIKeySource      string
+	RunnerToken       string
+	RunnerTokenSource string
+	OAuth             *OAuthCredentials
+	OAuthSource       string
+	DefaultBrandID    string
+	BrandSource       string
 }
 
 // Overrides carries explicit CLI flag values that take precedence over env and config files.
 type Overrides struct {
-	Profile    string
-	BaseURL    string
-	APIKey     string
-	OAuthToken string
-	BrandID    string
+	Profile     string
+	BaseURL     string
+	APIKey      string
+	RunnerToken string
+	OAuthToken  string
+	BrandID     string
 }
 
 // Store reads and writes configuration inside a single config directory.
@@ -260,6 +266,18 @@ func (s *Store) Resolve(ov Overrides) (Resolved, error) {
 	case strings.TrimSpace(prof.APIKey) != "":
 		res.APIKey = strings.TrimSpace(prof.APIKey)
 		res.APIKeySource = "profile:" + profileName
+	}
+
+	switch {
+	case strings.TrimSpace(ov.RunnerToken) != "":
+		res.RunnerToken = strings.TrimSpace(ov.RunnerToken)
+		res.RunnerTokenSource = "flag"
+	case strings.TrimSpace(os.Getenv(EnvRunnerToken)) != "":
+		res.RunnerToken = strings.TrimSpace(os.Getenv(EnvRunnerToken))
+		res.RunnerTokenSource = "env:" + EnvRunnerToken
+	case strings.TrimSpace(prof.RunnerToken) != "":
+		res.RunnerToken = strings.TrimSpace(prof.RunnerToken)
+		res.RunnerTokenSource = "profile:" + profileName
 	}
 
 	switch {

@@ -41,7 +41,7 @@ func TestPathLockerSerializesSameDirAndCancelsWaiter(t *testing.T) {
 func TestActiveTaskTrackerRecoverOrphans(t *testing.T) {
 	var completedCount atomic.Int32
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path == "/api/v1/runners/tasks/1001/complete" {
+		if r.URL.Path == "/runner/v1/tasks/1001/complete" {
 			completedCount.Add(1)
 		}
 		w.WriteHeader(http.StatusOK)
@@ -49,7 +49,11 @@ func TestActiveTaskTrackerRecoverOrphans(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	api, err := client.New(client.Options{BaseURL: srv.URL, APIKey: "sk-test"})
+	api, err := client.New(client.Options{
+		BaseURL:           srv.URL,
+		APIKey:            "artk_test",
+		AllowedPathPrefix: "/runner/v1",
+	})
 	if err != nil {
 		t.Fatalf("new client: %v", err)
 	}

@@ -227,7 +227,7 @@ func (f *Factory) newKnowledgeClient() (*client.Client, error) {
 	if err != nil {
 		return nil, err
 	}
-	return f.NewClient(resolved)
+	return f.NewRunnerClient(resolved)
 }
 
 func resolveKnowledgeContent(content, filePath string) (string, error) {

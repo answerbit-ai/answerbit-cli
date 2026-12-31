@@ -42,6 +42,7 @@ type Options struct {
 	Providers      []string
 	MaxConcurrency int
 	InjectMCP      bool
+	MCPToken       string
 	LogOut         io.Writer
 }
 
@@ -77,7 +78,7 @@ func New(opts Options) (*Service, error) {
 	if err != nil {
 		return nil, err
 	}
-	machineKey, err := loadOrCreateMachineKey(opts.ConfigDir)
+	machineKey, err := LoadOrCreateMachineKey(opts.ConfigDir)
 	if err != nil {
 		return nil, err
 	}
@@ -389,8 +390,12 @@ func (s *Service) executeTask(parentCtx context.Context, claimed *client.Claimed
 	}
 	var mcpCfg mcpInjection
 	if shouldInjectMCP {
-		mcpCfg = prepareMCPInjection(cliInfo.Provider, s.opts.Client.BaseURL(), s.opts.Client.APIKey())
-		defer mcpCfg.cleanup()
+		if strings.TrimSpace(s.opts.MCPToken) != "" {
+			mcpCfg = prepareMCPInjection(cliInfo.Provider, s.opts.Client.BaseURL(), s.opts.MCPToken)
+			defer mcpCfg.cleanup()
+		} else {
+			s.logf("skip Answerbit MCP injection for task %s: no OAuth MCP token configured", task.TaskID)
+		}
 	}
 
 	downloaded, attErr := downloadTaskAttachments(taskCtx, s.opts.Client, task.TaskID, token, task.Attachments)
@@ -735,7 +740,8 @@ func (s *Service) logf(format string, args ...any) {
 	_, _ = fmt.Fprintf(s.opts.LogOut, "[answerbit-runner] %s\n", fmt.Sprintf(format, args...))
 }
 
-func loadOrCreateMachineKey(configDir string) (string, error) {
+// LoadOrCreateMachineKey returns the stable per-machine identifier stored in configDir.
+func LoadOrCreateMachineKey(configDir string) (string, error) {
 	path := filepath.Join(configDir, "machine_id")
 	if raw, err := os.ReadFile(path); err == nil {
 		if trimmed := strings.TrimSpace(string(raw)); trimmed != "" {
