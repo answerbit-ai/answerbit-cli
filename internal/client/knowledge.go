@@ -57,7 +57,7 @@ func (c *Client) RequestTaskInteraction(
 	taskID, taskToken string,
 	req RunnerInteractionRequest,
 ) (*RunnerInteractionPending, error) {
-	path := "/api/v1/runners/tasks/" + url.PathEscape(taskID) + "/interactions"
+	path := "/runner/v1/tasks/" + url.PathEscape(taskID) + "/interactions"
 	headers := map[string]string{runnerTaskTokenHeader: taskToken}
 	var env struct {
 		Data RunnerInteractionPending `json:"data"`
@@ -74,7 +74,7 @@ func (c *Client) GetTaskInteractionResponse(
 	ctx context.Context,
 	taskID, taskToken, interactionID string,
 ) (*RunnerInteractionResponse, error) {
-	path := "/api/v1/runners/tasks/" + url.PathEscape(taskID) +
+	path := "/runner/v1/tasks/" + url.PathEscape(taskID) +
 		"/interactions/" + url.PathEscape(interactionID)
 	headers := map[string]string{runnerTaskTokenHeader: taskToken}
 	resp, err := c.doHTTPWithRetry(ctx, http.MethodGet, path, nil, "", headers)
@@ -99,7 +99,7 @@ func (c *Client) DownloadTaskAttachment(
 	ctx context.Context,
 	taskID, taskToken, attachmentID, destPath string,
 ) error {
-	path := "/api/v1/runners/tasks/" + url.PathEscape(taskID) +
+	path := "/runner/v1/tasks/" + url.PathEscape(taskID) +
 		"/attachments/" + url.PathEscape(attachmentID)
 	headers := map[string]string{runnerTaskTokenHeader: taskToken}
 	resp, err := c.doHTTPWithRetry(ctx, http.MethodGet, path, nil, "", headers)
@@ -141,7 +141,7 @@ func (c *Client) ListKnowledge(
 	if limit > 0 {
 		q.Set("limit", fmt.Sprintf("%d", limit))
 	}
-	path := "/api/v1/runners/knowledge"
+	path := "/runner/v1/knowledge"
 	if encoded := q.Encode(); encoded != "" {
 		path += "?" + encoded
 	}
@@ -161,7 +161,7 @@ func (c *Client) GetKnowledge(ctx context.Context, docID string) (*KnowledgeDocV
 	var env struct {
 		Data KnowledgeDocView `json:"data"`
 	}
-	if err := c.doJSON(ctx, http.MethodGet, "/api/v1/runners/knowledge/"+url.PathEscape(docID), nil, nil, &env); err != nil {
+	if err := c.doJSON(ctx, http.MethodGet, "/runner/v1/knowledge/"+url.PathEscape(docID), nil, nil, &env); err != nil {
 		return nil, err
 	}
 	return &env.Data, nil
@@ -172,7 +172,7 @@ func (c *Client) CreateKnowledge(ctx context.Context, req CreateKnowledgeRequest
 	var env struct {
 		Data KnowledgeDocView `json:"data"`
 	}
-	if err := c.doJSON(ctx, http.MethodPost, "/api/v1/runners/knowledge", req, nil, &env); err != nil {
+	if err := c.doJSON(ctx, http.MethodPost, "/runner/v1/knowledge", req, nil, &env); err != nil {
 		return nil, err
 	}
 	return &env.Data, nil
@@ -183,7 +183,7 @@ func (c *Client) UpdateKnowledge(ctx context.Context, docID string, req UpdateKn
 	var env struct {
 		Data KnowledgeDocView `json:"data"`
 	}
-	if err := c.doJSON(ctx, http.MethodPatch, "/api/v1/runners/knowledge/"+url.PathEscape(docID), req, nil, &env); err != nil {
+	if err := c.doJSON(ctx, http.MethodPatch, "/runner/v1/knowledge/"+url.PathEscape(docID), req, nil, &env); err != nil {
 		return nil, err
 	}
 	return &env.Data, nil
@@ -191,5 +191,5 @@ func (c *Client) UpdateKnowledge(ctx context.Context, docID string, req UpdateKn
 
 // DeleteKnowledge deletes one personal Agent Knowledge document.
 func (c *Client) DeleteKnowledge(ctx context.Context, docID string) error {
-	return c.doJSON(ctx, http.MethodDelete, "/api/v1/runners/knowledge/"+url.PathEscape(docID), nil, nil, nil)
+	return c.doJSON(ctx, http.MethodDelete, "/runner/v1/knowledge/"+url.PathEscape(docID), nil, nil, nil)
 }

@@ -62,10 +62,11 @@ func (f *Factory) StateStore() *state.Store {
 // ResolveConfig merges global flags, environment variables, saved profiles, and defaults.
 func (f *Factory) ResolveConfig(extra config.Overrides) (config.Resolved, error) {
 	ov := config.Overrides{
-		Profile: firstNonEmpty(extra.Profile, f.Flags.Profile),
-		BaseURL: firstNonEmpty(extra.BaseURL, f.Flags.BaseURL),
-		APIKey:  extra.APIKey,
-		BrandID: extra.BrandID,
+		Profile:     firstNonEmpty(extra.Profile, f.Flags.Profile),
+		BaseURL:     firstNonEmpty(extra.BaseURL, f.Flags.BaseURL),
+		APIKey:      extra.APIKey,
+		RunnerToken: extra.RunnerToken,
+		BrandID:     extra.BrandID,
 	}
 	resolved, err := f.ConfigStore().Resolve(ov)
 	if err != nil {
@@ -81,6 +82,35 @@ func (f *Factory) NewClient(resolved config.Resolved) (*client.Client, error) {
 		APIKey:       resolved.APIKey,
 		HTTPClient:   f.HTTPClient,
 		StreamClient: f.StreamClient,
+	})
+}
+
+// NewRunnerClient constructs a /runner/v1/* client authenticated with a device Runner Token (artk_...).
+func (f *Factory) NewRunnerClient(resolved config.Resolved) (*client.Client, error) {
+	if strings.TrimSpace(resolved.RunnerToken) == "" {
+		return nil, exitcode.WithHint(
+			exitcode.Auth,
+			"no Runner device token configured",
+			"run `answerbit runner join --token <pairing_code>` or set ANSWERBIT_RUNNER_TOKEN",
+		)
+	}
+	return client.New(client.Options{
+		BaseURL:           resolved.BaseURL,
+		APIKey:            resolved.RunnerToken,
+		AllowedPathPrefix: "/runner/v1",
+		HTTPClient:        f.HTTPClient,
+		StreamClient:      f.StreamClient,
+	})
+}
+
+// NewAnonymousRunnerClient constructs an unauthenticated /runner/v1/* client for pairing code exchange.
+func (f *Factory) NewAnonymousRunnerClient(resolved config.Resolved) (*client.Client, error) {
+	return client.New(client.Options{
+		BaseURL:           resolved.BaseURL,
+		AllowAnonymous:    true,
+		AllowedPathPrefix: "/runner/v1",
+		HTTPClient:        f.HTTPClient,
+		StreamClient:      f.StreamClient,
 	})
 }
 

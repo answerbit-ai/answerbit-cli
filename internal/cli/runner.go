@@ -10,6 +10,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/answerbit-ai/answerbit-cli/internal/agentrunner"
+	"github.com/answerbit-ai/answerbit-cli/internal/client"
 	"github.com/answerbit-ai/answerbit-cli/internal/config"
 	"github.com/answerbit-ai/answerbit-cli/internal/exitcode"
 	"github.com/answerbit-ai/answerbit-cli/internal/localagent"
@@ -26,12 +27,99 @@ func newRunnerCommand(f *Factory) *cobra.Command {
 			"dispatched tasks locally without exposing local credentials or files.",
 	}
 	cmd.AddCommand(
+		newRunnerJoinCommand(f),
 		newRunnerProbeCommand(f),
 		newRunnerStartCommand(f),
 		newRunnerStatusCommand(f),
 		newRunnerInstallCommand(f),
 		newRunnerUninstallCommand(f),
 	)
+	return cmd
+}
+
+func newRunnerJoinCommand(f *Factory) *cobra.Command {
+	var (
+		pairingCode string
+		deviceName  string
+	)
+	cmd := &cobra.Command{
+		Use:   "join",
+		Short: "Pair this machine using a one-time pairing code from Answerbit Web",
+		Example: "  answerbit runner join --token artp_...\n" +
+			"  answerbit runner join --token artp_... --name \"Frank MacBook\"",
+		Args: cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			code := strings.TrimSpace(pairingCode)
+			if code == "" {
+				return exitcode.New(exitcode.Usage, "--token is required (paste the one-time artp_... pairing code)")
+			}
+			resolved, err := f.ResolveConfig(config.Overrides{})
+			if err != nil {
+				return err
+			}
+			anonClient, err := f.NewAnonymousRunnerClient(resolved)
+			if err != nil {
+				return err
+			}
+			host, _ := os.Hostname()
+			name := strings.TrimSpace(deviceName)
+			if name == "" {
+				name = host
+			}
+			machineKey, err := agentrunner.LoadOrCreateMachineKey(f.ConfigStore().Dir())
+			if err != nil {
+				return exitcode.Wrap(exitcode.General, "resolve machine key", err)
+			}
+			res, err := anonClient.ExchangeRunnerPairingCode(cmd.Context(), client.ExchangePairingCodeRequest{
+				PairingCode: code,
+				DeviceName:  name,
+				MachineKey:  machineKey,
+			})
+			if err != nil {
+				return err
+			}
+			cfg, err := f.ConfigStore().Load()
+			if err != nil {
+				return exitcode.Wrap(exitcode.General, "load config", err)
+			}
+			if cfg.Profiles == nil {
+				cfg.Profiles = map[string]*config.Profile{}
+			}
+			prof := cfg.Profiles[resolved.Profile]
+			if prof == nil {
+				prof = &config.Profile{}
+				cfg.Profiles[resolved.Profile] = prof
+			}
+			prof.RunnerToken = res.RunnerToken
+			if strings.TrimSpace(f.Flags.BaseURL) != "" {
+				prof.BaseURL = resolved.BaseURL
+			}
+			if cfg.CurrentProfile == "" {
+				cfg.CurrentProfile = resolved.Profile
+			}
+			if err := f.ConfigStore().Save(cfg); err != nil {
+				return exitcode.Wrap(exitcode.General, "save runner device token", err)
+			}
+			if f.Flags.JSON {
+				return output.WriteJSON(f.IO.Out, map[string]any{
+					"token_id":     res.TokenID,
+					"token_prefix": res.TokenPrefix,
+					"device_name":  res.DeviceName,
+					"profile":      resolved.Profile,
+				})
+			}
+			_, _ = fmt.Fprintf(
+				f.IO.Out,
+				"Paired device %q (token %s) into profile %q. Run `answerbit runner start` to connect.\n",
+				res.DeviceName,
+				res.TokenPrefix,
+				resolved.Profile,
+			)
+			return nil
+		},
+	}
+	cmd.Flags().StringVar(&pairingCode, "token", "", "One-time pairing code (artp_...) generated in Answerbit Web")
+	cmd.Flags().StringVar(&deviceName, "name", "", "Display name for this device (defaults to hostname)")
 	return cmd
 }
 
@@ -94,13 +182,17 @@ func newRunnerStartCommand(f *Factory) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			apiClient, err := f.NewClient(resolved)
+			apiClient, err := f.NewRunnerClient(resolved)
 			if err != nil {
 				return err
 			}
 			var wsList []string
 			for _, item := range workspaces {
 				wsList = append(wsList, splitCSV(item)...)
+			}
+			mcpToken := ""
+			if resolved.OAuth != nil {
+				mcpToken = strings.TrimSpace(resolved.OAuth.AccessToken)
 			}
 			svc, err := agentrunner.New(agentrunner.Options{
 				Client:         apiClient,
@@ -111,6 +203,7 @@ func newRunnerStartCommand(f *Factory) *cobra.Command {
 				Providers:      splitCSV(providers),
 				MaxConcurrency: maxConcurrency,
 				InjectMCP:      injectMCP,
+				MCPToken:       mcpToken,
 				LogOut:         f.IO.ErrOut,
 			})
 			if err != nil {
@@ -248,7 +341,7 @@ func newRunnerStatusCommand(f *Factory) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			apiClient, err := f.NewClient(resolved)
+			apiClient, err := f.NewRunnerClient(resolved)
 			if err != nil {
 				return err
 			}

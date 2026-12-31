@@ -30,20 +30,23 @@ const (
 
 // Options configures an OpenAPI v1 Client instance.
 type Options struct {
-	BaseURL      string
-	APIKey       string
-	UserAgent    string
-	HTTPClient   *http.Client
-	StreamClient *http.Client
+	BaseURL           string
+	APIKey            string
+	AllowAnonymous    bool
+	AllowedPathPrefix string
+	UserAgent         string
+	HTTPClient        *http.Client
+	StreamClient      *http.Client
 }
 
-// Client communicates exclusively with Answerbit OpenAPI v1 (/api/v1/*) using an OpenAPI key.
+// Client communicates with a single isolated Answerbit HTTP surface (/api/v1/* or /runner/v1/*).
 type Client struct {
-	baseURL      string
-	apiKey       string
-	userAgent    string
-	restClient   *http.Client
-	streamClient *http.Client
+	baseURL           string
+	apiKey            string
+	allowedPathPrefix string
+	userAgent         string
+	restClient        *http.Client
+	streamClient      *http.Client
 }
 
 // New creates a validated OpenAPI v1 Client.
@@ -57,7 +60,7 @@ func New(opts Options) (*Client, error) {
 		return nil, exitcode.New(exitcode.Usage, fmt.Sprintf("invalid base URL %q", baseURL))
 	}
 	apiKey := strings.TrimSpace(opts.APIKey)
-	if apiKey == "" {
+	if apiKey == "" && !opts.AllowAnonymous {
 		return nil, exitcode.WithHint(
 			exitcode.Auth,
 			"no OpenAPI key configured",
@@ -87,12 +90,17 @@ func New(opts Options) (*Client, error) {
 		}
 	}
 
+	allowedPrefix := strings.TrimSpace(opts.AllowedPathPrefix)
+	if allowedPrefix == "" {
+		allowedPrefix = "/api/v1/"
+	}
 	return &Client{
-		baseURL:      baseURL,
-		apiKey:       apiKey,
-		userAgent:    ua,
-		restClient:   restClient,
-		streamClient: streamClient,
+		baseURL:           baseURL,
+		apiKey:            apiKey,
+		allowedPathPrefix: allowedPrefix,
+		userAgent:         ua,
+		restClient:        restClient,
+		streamClient:      streamClient,
 	}, nil
 }
 
@@ -163,16 +171,18 @@ func (c *Client) newRequest(
 	accept string,
 	extraHeaders map[string]string,
 ) (*http.Request, error) {
-	// Enforce route isolation: OpenAPI key requests may only target /api/v1/* endpoints.
-	if !strings.HasPrefix(path, "/api/v1/") {
-		return nil, fmt.Errorf("openapi client refuses non-/api/v1 path %q", path)
+	// Enforce route isolation: never mix credentials across /api/v1/* and /runner/v1/*.
+	if !strings.HasPrefix(path, c.allowedPathPrefix) {
+		return nil, fmt.Errorf("client refuses path %q outside allowed prefix %q", path, c.allowedPathPrefix)
 	}
 	req, err := http.NewRequestWithContext(ctx, method, c.baseURL+path, body)
 	if err != nil {
 		return nil, fmt.Errorf("build HTTP request %s %s: %w", method, path, err)
 	}
-	// Never mix credentials: send only a single Authorization Bearer OpenAPI key header.
-	req.Header.Set("Authorization", "Bearer "+c.apiKey)
+	// Never mix credentials: send only a single Authorization Bearer header when configured.
+	if c.apiKey != "" {
+		req.Header.Set("Authorization", "Bearer "+c.apiKey)
+	}
 	req.Header.Set("User-Agent", c.userAgent)
 	if accept != "" {
 		req.Header.Set("Accept", accept)

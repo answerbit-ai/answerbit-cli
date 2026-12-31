@@ -46,14 +46,14 @@ type RunnerView struct {
 	LastSeenAt    time.Time       `json:"last_seen_at"`
 }
 
-// RegisterRunnerResponse wraps POST /api/v1/runners/register data.
+// RegisterRunnerResponse wraps POST /runner/v1/register data.
 type RegisterRunnerResponse struct {
 	Data struct {
 		Runners []RunnerView `json:"runners"`
 	} `json:"data"`
 }
 
-// ListRunnersResponse wraps GET /api/v1/runners data.
+// ListRunnersResponse wraps GET /runner/v1 data.
 type ListRunnersResponse struct {
 	Data struct {
 		Runners []RunnerView `json:"runners"`
@@ -183,10 +183,43 @@ type CompleteRunnerTaskRequest struct {
 	ErrorMessage      string          `json:"error_message,omitempty"`
 }
 
+// ExchangePairingCodeRequest exchanges a one-time pairing code (artp_...) for a Runner device token.
+type ExchangePairingCodeRequest struct {
+	PairingCode string `json:"pairing_code"`
+	DeviceName  string `json:"device_name,omitempty"`
+	MachineKey  string `json:"machine_key,omitempty"`
+}
+
+// ExchangePairingCodeResult holds the issued Runner device token (artk_...).
+type ExchangePairingCodeResult struct {
+	TokenID     string `json:"token_id"`
+	RunnerToken string `json:"runner_token"`
+	TokenPrefix string `json:"token_prefix"`
+	DeviceName  string `json:"device_name,omitempty"`
+	MachineKey  string `json:"machine_key,omitempty"`
+	CreatedAt   string `json:"created_at,omitempty"`
+}
+
+type exchangePairingCodeResponse struct {
+	Data ExchangePairingCodeResult `json:"data"`
+}
+
+// ExchangeRunnerPairingCode consumes a one-time pairing code at POST /runner/v1/auth/exchange.
+func (c *Client) ExchangeRunnerPairingCode(
+	ctx context.Context,
+	req ExchangePairingCodeRequest,
+) (*ExchangePairingCodeResult, error) {
+	var resp exchangePairingCodeResponse
+	if err := c.doJSON(ctx, http.MethodPost, "/runner/v1/auth/exchange", req, nil, &resp); err != nil {
+		return nil, err
+	}
+	return &resp.Data, nil
+}
+
 // RegisterRunners registers the runner's discovered CLI providers.
 func (c *Client) RegisterRunners(ctx context.Context, req RegisterRunnerRequest) ([]RunnerView, error) {
 	var resp RegisterRunnerResponse
-	if err := c.doJSON(ctx, http.MethodPost, "/api/v1/runners/register", req, nil, &resp); err != nil {
+	if err := c.doJSON(ctx, http.MethodPost, "/runner/v1/register", req, nil, &resp); err != nil {
 		return nil, err
 	}
 	return resp.Data.Runners, nil
@@ -195,7 +228,7 @@ func (c *Client) RegisterRunners(ctx context.Context, req RegisterRunnerRequest)
 // ListRunners lists all registered agent runners for the authenticated user.
 func (c *Client) ListRunners(ctx context.Context) ([]RunnerView, error) {
 	var resp ListRunnersResponse
-	if err := c.doJSON(ctx, http.MethodGet, "/api/v1/runners", nil, nil, &resp); err != nil {
+	if err := c.doJSON(ctx, http.MethodGet, "/runner/v1", nil, nil, &resp); err != nil {
 		return nil, err
 	}
 	return resp.Data.Runners, nil
@@ -207,7 +240,7 @@ func (c *Client) HeartbeatRunners(ctx context.Context, runnerIDs []string, statu
 		"runner_ids": runnerIDs,
 		"status":     status,
 	}
-	return c.doJSON(ctx, http.MethodPost, "/api/v1/runners/heartbeat", payload, nil, nil)
+	return c.doJSON(ctx, http.MethodPost, "/runner/v1/heartbeat", payload, nil, nil)
 }
 
 // ClaimRunnerTask atomically claims the next queued task for any of runnerIDs.
@@ -222,7 +255,7 @@ func (c *Client) ClaimRunnerTask(ctx context.Context, runnerIDs []string) (*Clai
 	resp, err := c.doHTTPWithRetry(
 		ctx,
 		http.MethodPost,
-		"/api/v1/runners/tasks/claim",
+		"/runner/v1/tasks/claim",
 		bodyBytes,
 		"application/json",
 		nil,
@@ -245,7 +278,7 @@ func (c *Client) ClaimRunnerTask(ctx context.Context, runnerIDs []string) (*Clai
 
 // StartRunnerTask transitions a claimed task to running.
 func (c *Client) StartRunnerTask(ctx context.Context, taskID, taskToken string) error {
-	path := "/api/v1/runners/tasks/" + url.PathEscape(taskID) + "/start"
+	path := "/runner/v1/tasks/" + url.PathEscape(taskID) + "/start"
 	headers := map[string]string{
 		runnerTaskTokenHeader: taskToken,
 	}
@@ -258,7 +291,7 @@ func (c *Client) ReportRunnerEvents(
 	taskID, taskToken, providerSessionID string,
 	events []RunnerTaskEvent,
 ) error {
-	path := "/api/v1/runners/tasks/" + url.PathEscape(taskID) + "/events"
+	path := "/runner/v1/tasks/" + url.PathEscape(taskID) + "/events"
 	headers := map[string]string{
 		runnerTaskTokenHeader: taskToken,
 	}
@@ -275,7 +308,7 @@ func (c *Client) CompleteRunnerTask(
 	taskID, taskToken string,
 	req CompleteRunnerTaskRequest,
 ) error {
-	path := "/api/v1/runners/tasks/" + url.PathEscape(taskID) + "/complete"
+	path := "/runner/v1/tasks/" + url.PathEscape(taskID) + "/complete"
 	headers := map[string]string{
 		runnerTaskTokenHeader: taskToken,
 	}
@@ -284,18 +317,18 @@ func (c *Client) CompleteRunnerTask(
 
 // RespondRunnerFSList sends local directory listing results back to the cloud server.
 func (c *Client) RespondRunnerFSList(ctx context.Context, req RespondFSListRequest) error {
-	return c.doJSON(ctx, http.MethodPost, "/api/v1/runners/fs/respond", req, nil, nil)
+	return c.doJSON(ctx, http.MethodPost, "/runner/v1/fs/respond", req, nil, nil)
 }
 
-// StreamRunnerSignals listens to GET /api/v1/runners/stream SSE wakeup events until EOF or ctx cancel.
+// StreamRunnerSignals listens to GET /runner/v1/stream SSE wakeup events until EOF or ctx cancel.
 func (c *Client) StreamRunnerSignals(ctx context.Context, onSignal func(RunnerSignal)) error {
-	req, err := c.newRequest(ctx, http.MethodGet, "/api/v1/runners/stream", nil, "text/event-stream", nil)
+	req, err := c.newRequest(ctx, http.MethodGet, "/runner/v1/stream", nil, "text/event-stream", nil)
 	if err != nil {
 		return err
 	}
 	resp, err := c.streamClient.Do(req)
 	if err != nil {
-		return MapError(fmt.Errorf("stream /api/v1/runners/stream: %w", err))
+		return MapError(fmt.Errorf("stream /runner/v1/stream: %w", err))
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
