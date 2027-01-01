@@ -78,7 +78,6 @@ func NewRootCommand(f *Factory) *cobra.Command {
 		newRunsCommand(f),
 		newThreadsCommand(f),
 		newRunnerCommand(f),
-		newKnowledgeCommand(f),
 		newToolsCommand(f),
 		newSchemaCommand(f),
 		newCallCommand(f),
