@@ -398,18 +398,7 @@ func (s *Service) executeTask(parentCtx context.Context, claimed *client.Claimed
 		}
 	}
 
-	downloaded, attErr := downloadTaskAttachments(taskCtx, s.opts.Client, task.TaskID, token, task.Attachments)
-	if attErr != nil {
-		if wt != nil {
-			wt.CleanupIfClean(context.Background())
-		}
-		s.finishWithError(task.TaskID, token, "attachment_download_failed", attErr.Error())
-		return
-	}
-	defer downloaded.cleanup()
-
-	effectivePrompt := appendNonCodexAttachmentsPrompt(task.Prompt, cliInfo.Provider, downloaded.files)
-	sess, err := backend.Execute(taskCtx, effectivePrompt, localagent.ExecOptions{
+	sess, err := backend.Execute(taskCtx, task.Prompt, localagent.ExecOptions{
 		Cwd:             execDir,
 		Model:           strings.TrimSpace(task.Model),
 		ReasoningEffort: strings.TrimSpace(task.ReasoningEffort),
@@ -418,7 +407,6 @@ func (s *Service) executeTask(parentCtx context.Context, claimed *client.Claimed
 		MCPConfigPath:   mcpCfg.configPath,
 		MCPServerURL:    mcpCfg.serverURL,
 		MCPBearerToken:  mcpCfg.bearerToken,
-		Attachments:     downloaded.files,
 		OnInteraction:   s.makeInteractionHandler(task.TaskID, token),
 		Timeout:         time.Duration(task.TimeoutSeconds) * time.Second,
 	})

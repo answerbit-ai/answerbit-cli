@@ -161,10 +161,14 @@ func (c *codexRPCClient) runTurn(
 	c.setThreadID(threadID)
 	c.emit(Message{Type: "status", Content: "initialized", SessionID: threadID})
 
-	turnInput := buildCodexTurnInput(prompt, opts.Attachments)
 	turnParams := map[string]any{
 		"threadId": threadID,
-		"input":    turnInput,
+		"input": []map[string]any{
+			{
+				"type": "text",
+				"text": prompt,
+			},
+		},
 	}
 	if strings.TrimSpace(opts.ReasoningEffort) != "" {
 		turnParams["effort"] = strings.TrimSpace(opts.ReasoningEffort)
@@ -421,32 +425,6 @@ func (c *codexRPCClient) handleServerRequest(raw map[string]json.RawMessage) {
 		c.setTurnError(msg)
 		c.respondError(id, -32601, msg)
 	}
-}
-
-func buildCodexTurnInput(prompt string, attachments []AttachmentFile) []map[string]any {
-	var extraPaths []string
-	var imageItems []map[string]any
-	for _, att := range attachments {
-		if strings.HasPrefix(strings.ToLower(att.MimeType), "image/") {
-			imageItems = append(imageItems, map[string]any{
-				"type": "localImage",
-				"path": att.Path,
-			})
-		} else {
-			extraPaths = append(extraPaths, fmt.Sprintf("- %s (%s): %s", att.FileName, att.MimeType, att.Path))
-		}
-	}
-	text := prompt
-	if len(extraPaths) > 0 {
-		text += "\n\n<attached_local_files>\n" + strings.Join(extraPaths, "\n") + "\n</attached_local_files>"
-	}
-	items := []map[string]any{
-		{
-			"type": "text",
-			"text": text,
-		},
-	}
-	return append(items, imageItems...)
 }
 
 func extractRequestedPermissions(params json.RawMessage) map[string]any {

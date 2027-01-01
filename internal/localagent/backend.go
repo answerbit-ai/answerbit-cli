@@ -43,14 +43,6 @@ type ProbedCLI struct {
 	Capabilities json.RawMessage `json:"capabilities,omitempty"`
 }
 
-// AttachmentFile describes a task attachment downloaded locally for a single run.
-type AttachmentFile struct {
-	AttachmentID string
-	FileName     string
-	MimeType     string
-	Path         string
-}
-
 // InteractionRequest represents an in-flight approval or user-input prompt from a local CLI.
 type InteractionRequest struct {
 	Kind     string
@@ -82,7 +74,6 @@ type ExecOptions struct {
 	MCPConfigPath   string
 	MCPServerURL    string
 	MCPBearerToken  string
-	Attachments     []AttachmentFile
 	OnInteraction   InteractionHandler
 	Timeout         time.Duration
 }
